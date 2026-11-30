@@ -117,4 +117,5 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), for the code and documentation. It doesn't cover the book cover art that appears in
+the screenshots, which belongs to the books' publishers and artists.
