@@ -30,6 +30,9 @@ own library, who can share read-only with each other.
 
 ![Reviewing an automatic book](docs/images/review.png)
 
+Screenshots are from the built-in demo. Book covers load from [Open Library](https://openlibrary.org)
+and belong to their publishers.
+
 ## Architecture
 
 ```mermaid

@@ -116,3 +116,20 @@ async def test_demo_rate_limit(world, monkeypatch):
     monkeypatch.setattr(main._demo_writes, "limit", 3)
     codes = [(await world["reader"].post("/api/books", json={"title": f"Spam {i}"})).status_code for i in range(5)]
     assert codes[:3] == [201, 201, 201] and 429 in codes[3:]
+
+
+async def test_every_catalogued_book_has_a_real_cover(world, session_factory):
+    books = await books_of(session_factory, world["users"]["reader"])
+    # The shelf is real books with Open Library covers, not generated titles.
+    assert len(books) >= 40
+    with_cover = {t for t, b in books.items() if b.cover_url}
+    assert all(
+        b.cover_url.startswith("https://covers.openlibrary.org/b/id/")
+        and b.cover_url_thumb.endswith("-M.jpg")
+        for t, b in books.items() if t in with_cover
+    )
+    # A misread title finds nothing in the catalogue, so no cover yet; the
+    # overnight pass corrects it and the cover arrives with the right title.
+    assert books["Children of Tim"].cover_url is None
+    assert books["The House in the Cerulean Sea"].cover_url
+    assert len(books) - len(with_cover) <= 3

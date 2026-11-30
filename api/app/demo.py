@@ -160,23 +160,102 @@ SAMPLES = [
     ),
 ]
 
+# Covers are Open Library cover ids. Only the id is stored; the browser loads
+# the image from covers.openlibrary.org, exactly as for a real library.
+COVER_URL = "https://covers.openlibrary.org/b/id/{}-{}.jpg"
+
+
+def cover_urls(cover_id: int) -> dict:
+    return {"cover_url": COVER_URL.format(cover_id, "L"),
+            "cover_url_thumb": COVER_URL.format(cover_id, "M")}
+
+
 # The offline "catalogue": what a metadata lookup finds, by exact title.
 # A misread title finds nothing, exactly as it would in the real catalogue.
 CATALOG = {
-    "Legends & Lattes": (["Travis Baldree"], "Fantasy", 2022, 296),
-    "The House in the Cerulean Sea": (["TJ Klune"], "Fantasy", 2020, 394),
-    "A Psalm for the Wild-Built": (["Becky Chambers"], "Science Fiction", 2021, 147),
-    "Howl's Moving Castle": (["Diana Wynne Jones"], "Fantasy", 1986, 329),
-    "The Goblin Emperor": (["Katherine Addison"], "Fantasy", 2014, 446),
-    "The Book Thief": (["Markus Zusak"], "Historical Fiction", 2005, 552),
-    "A Little Life": (["Hanya Yanagihara"], "Literary Fiction", 2015, 720),
-    "Klara and the Sun": (["Kazuo Ishiguro"], "Literary Fiction", 2021, 303),
-    "Never Let Me Go": (["Kazuo Ishiguro"], "Literary Fiction", 2005, 288),
-    "The Kite Runner": (["Khaled Hosseini"], "Literary Fiction", 2003, 371),
-    "Project Hail Mary": (["Andy Weir"], "Science Fiction", 2021, 476),
-    "The Left Hand of Darkness": (["Ursula K. Le Guin"], "Science Fiction", 1969, 304),
-    "Children of Time": (["Adrian Tchaikovsky"], "Science Fiction", 2015, 600),
+    "Legends & Lattes": (["Travis Baldree"], "Fantasy", 2022, 296, 13028635),
+    "The House in the Cerulean Sea": (["TJ Klune"], "Fantasy", 2020, 394, 9312772),
+    "A Psalm for the Wild-Built": (["Becky Chambers"], "Science Fiction", 2021, 147, 10476616),
+    "Howl's Moving Castle": (["Diana Wynne Jones"], "Fantasy", 1986, 329, 8783945),
+    "The Goblin Emperor": (["Katherine Addison"], "Fantasy", 2014, 446, 9319294),
+    "The Book Thief": (["Markus Zusak"], "Historical Fiction", 2005, 552, 15267110),
+    "A Little Life": (["Hanya Yanagihara"], "Literary Fiction", 2015, 720, 12065783),
+    "Klara and the Sun": (["Kazuo Ishiguro"], "Literary Fiction", 2021, 303, 10648686),
+    "Never Let Me Go": (["Kazuo Ishiguro"], "Literary Fiction", 2005, 288, 11685000),
+    "The Kite Runner": (["Khaled Hosseini"], "Literary Fiction", 2003, 371, 14846827),
+    "Project Hail Mary": (["Andy Weir"], "Science Fiction", 2021, 476, 11200092),
+    "The Left Hand of Darkness": (["Ursula K. Le Guin"], "Science Fiction", 1969, 304, 10618463),
+    "Children of Time": (["Adrian Tchaikovsky"], "Science Fiction", 2015, 600, 8264706),
 }
+
+# Books already on the demo shelves: (title, author, genre, year, pages,
+# cover id, series, position). Riley gets the first 30; the admin the rest.
+SHELF = [
+    ("Piranesi", "Susanna Clarke", "Fantasy", 2020, 272, 10226290, None, None),
+    ("The Name of the Wind", "Patrick Rothfuss", "Fantasy", 2007, 662, 11480483, "The Kingkiller Chronicle", 1),
+    ("Mistborn", "Brandon Sanderson", "Fantasy", 2006, 541, 11329782, "Mistborn", 1),
+    ("The Way of Kings", "Brandon Sanderson", "Fantasy", 2010, 1007, 14658316, "The Stormlight Archive", 1),
+    ("Circe", "Madeline Miller", "Fantasy", 2018, 393, 8739376, None, None),
+    ("The Song of Achilles", "Madeline Miller", "Historical Fiction", 2011, 378, 7098465, None, None),
+    ("The Fifth Season", "N. K. Jemisin", "Fantasy", 2015, 468, 8133598, "The Broken Earth", 1),
+    ("Gideon the Ninth", "Tamsyn Muir", "Science Fiction", 2019, 448, 10139515, "The Locked Tomb", 1),
+    ("All Systems Red", "Martha Wells", "Science Fiction", 2017, 144, 9157148, "Murderbot Diaries", 1),
+    ("Dune", "Frank Herbert", "Science Fiction", 1965, 604, 11481354, None, None),
+    ("The Martian", "Andy Weir", "Science Fiction", 2011, 369, 11447888, None, None),
+    ("Leviathan Wakes", "James S. A. Corey", "Science Fiction", 2011, 561, 7314237, "The Expanse", 1),
+    ("Red Rising", "Pierce Brown", "Science Fiction", 2014, 382, 8185003, "Red Rising", 1),
+    ("Station Eleven", "Emily St. John Mandel", "Literary Fiction", 2014, 333, 7369961, None, None),
+    ("The Night Circus", "Erin Morgenstern", "Fantasy", 2011, 387, 8773134, None, None),
+    ("Educated", "Tara Westover", "Memoir", 2018, 334, 8314077, None, None),
+    ("Sapiens", "Yuval Noah Harari", "History", 2011, 443, 8634250, None, None),
+    ("The Midnight Library", "Matt Haig", "Literary Fiction", 2020, 288, 10313767, None, None),
+    ("Where the Crawdads Sing", "Delia Owens", "Mystery", 2018, 368, 8362947, None, None),
+    ("Tomorrow, and Tomorrow, and Tomorrow", "Gabrielle Zevin", "Literary Fiction", 2022, 401, 12859975, None, None),
+    ("Pachinko", "Min Jin Lee", "Historical Fiction", 2017, 490, 8044605, None, None),
+    ("The Seven Husbands of Evelyn Hugo", "Taylor Jenkins Reid", "Historical Fiction", 2017, 389, 8354226, None, None),
+    ("Gone Girl", "Gillian Flynn", "Thriller", 2012, 415, 8368314, None, None),
+    ("The Silent Patient", "Alex Michaelides", "Thriller", 2019, 325, 9407338, None, None),
+    ("Rebecca", "Daphne du Maurier", "Mystery", 1938, 410, 8767961, None, None),
+    ("The Hobbit", "J. R. R. Tolkien", "Fantasy", 1937, 310, 14627509, None, None),
+    ("The Remains of the Day", "Kazuo Ishiguro", "Literary Fiction", 1989, 245, 95742, None, None),
+    ("Anxious People", "Fredrik Backman", "Literary Fiction", 2020, 341, 10087939, None, None),
+    ("Mexican Gothic", "Silvia Moreno-Garcia", "Horror", 2020, 301, 10239163, None, None),
+    ("Babel", "R. F. Kuang", "Fantasy", 2022, 545, 14619878, None, None),
+    # The admin's own (small) library.
+    ("Jane Eyre", "Charlotte Bronte", "Literary Fiction", 1847, 532, 8235363, None, None),
+    ("Frankenstein", "Mary Shelley", "Horror", 1818, 280, 12356249, None, None),
+    ("The Thursday Murder Club", "Richard Osman", "Mystery", 2020, 382, 10201431, None, None),
+    ("The Priory of the Orange Tree", "Samantha Shannon", "Fantasy", 2019, 827, 8802446, None, None),
+    ("Lessons in Chemistry", "Bonnie Garmus", "Historical Fiction", 2022, 386, 12725772, None, None),
+    ("Hyperion", "Dan Simmons", "Science Fiction", 1989, 482, 380332, "Hyperion Cantos", 1),
+]
+READER_SHELF = 30
+
+
+def shelf_books(rows, owner_id, *, seed: int) -> list:
+    """Real books with real covers, some read and rated, added over the past
+    two years (so the screenshot books just ingested sort first)."""
+    import random
+
+    from app.models.book import Book
+
+    rng = random.Random(seed)
+    now = datetime.now(timezone.utc)
+    books = []
+    for title, author, genre, year, pages, cover, series, pos in rows:
+        added = now - timedelta(days=rng.randint(3, 700), hours=rng.randint(0, 23))
+        is_read = rng.random() < 0.35
+        books.append(Book(
+            owner_id=owner_id, title=title, authors=[author], genre=genre,
+            published_year=year, page_count=pages, **cover_urls(cover),
+            series_name=series, series_position=float(pos) if pos else None,
+            is_read=is_read,
+            rating=round(rng.uniform(6, 10) * 2) / 2 if is_read and rng.random() < 0.8 else None,
+            date_added=added,
+            date_read=added + timedelta(days=rng.randint(5, 90)) if is_read else None,
+            source=rng.choice(["manual", "search", "immich"]),
+        ))
+    return books
 
 
 def render(sample: Sample) -> bytes:
@@ -237,11 +316,11 @@ class DemoProvider:
 
 
 def catalog_lookup(title: str, author: str | None) -> tuple[dict | None, float]:
-    for name, (authors, genre, year, pages) in CATALOG.items():
+    for name, (authors, genre, year, pages, cover) in CATALOG.items():
         if normalize(name) == normalize(title):
             return {
                 "title": name, "authors": authors, "genre": genre,
-                "published_year": year, "page_count": pages,
+                "published_year": year, "page_count": pages, **cover_urls(cover),
             }, 0.95
     return None, 0.0
 
@@ -255,7 +334,6 @@ async def reset(sessionmaker=SessionLocal) -> dict:
     from app.models.user import AuditEvent, Role, ShelfShare, User
     from app.models.work import Job
     from app.services import immich, ingest, refine
-    from seed.seed import build_books
 
     async with sessionmaker() as s:
         triggers = (
@@ -278,8 +356,8 @@ async def reset(sessionmaker=SessionLocal) -> dict:
             users[acct["username"]] = u
         await s.flush()
         s.add(ShelfShare(owner_id=users["reader"].id, viewer_id=users["guest"].id))
-        s.add_all(build_books(45, users["reader"].id, seed=11))
-        s.add_all(build_books(12, users["admin"].id, seed=22))
+        s.add_all(shelf_books(SHELF[:READER_SHELF], users["reader"].id, seed=11))
+        s.add_all(shelf_books(SHELF[READER_SHELF:], users["admin"].id, seed=22))
         s.add(AuditEvent(action="demo.reset", detail={"at": datetime.now(timezone.utc).isoformat()}))
         await s.commit()
 
