@@ -22,7 +22,7 @@
     "pinia": "^3.0.4",
     "postcss": "^8.5.14",
     "tailwindcss": "^4.2.4",
-    "vue": "^3.5.32",
+    "vue": "^3.5.46",
     "vue-router": "^4.6.4",
     "vue-virtual-scroller": "^3.0.2"
   },
