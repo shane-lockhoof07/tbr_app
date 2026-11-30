@@ -1,0 +1,45 @@
+[project]
+name = "tbr-api"
+version = "0.2.0"
+description = "Backend for the self-hosted TBR book tracker"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "aiosqlite>=0.20.0",
+    "alembic>=1.14.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "httpx>=0.28.0",
+    "python-multipart>=0.0.19",
+    "argon2-cffi>=23.1.0",
+    "anthropic>=2.14.0",
+    "cryptography>=44.0.0",
+    # IANA time zones for the overnight window; slim images have none.
+    "tzdata>=2024.1",
+    "pillow>=11.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+# Only for the one-off Postgres -> SQLite move (scripts/pg_to_sqlite.py).
+migrate = [
+    "asyncpg>=0.30.0",
+]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+# Tests import `app` from here; no install of the package is needed.
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"

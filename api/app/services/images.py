@@ -1,0 +1,61 @@
+"""Check and shrink images before they reach a model.
+
+Screenshots come from Immich, which will hand over whatever is in the album:
+a 48-megapixel photo, a file that only claims to be an image, or a crafted
+"decompression bomb" that is small on disk and enormous in memory. Every
+image is therefore decoded once, here, with hard limits, and re-encoded at a
+size vision models actually use (they downscale anything over ~1568 px on
+the long side anyway, so larger uploads cost bandwidth for nothing).
+"""
+
+from __future__ import annotations
+
+import io
+
+from PIL import Image, UnidentifiedImageError
+
+MAX_BYTES = 30 * 1024 * 1024  # refuse to even try past this
+MAX_PIXELS = 50_000_000  # decompression-bomb ceiling (~7000 x 7000)
+MAX_EDGE = 1568  # what vision models resize to anyway
+# Pass the original through untouched when it is already small enough.
+PASSTHROUGH_BYTES = 3 * 1024 * 1024
+ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "HEIF", "MPO"}
+
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+
+
+class BadImage(ValueError):
+    pass
+
+
+def prepare(data: bytes) -> tuple[bytes, str]:
+    """Return (bytes, media type) safe to send to a model, or raise BadImage."""
+    if not data:
+        raise BadImage("empty file")
+    if len(data) > MAX_BYTES:
+        raise BadImage(f"image is {len(data) // 1_000_000} MB; the limit is {MAX_BYTES // 1_000_000} MB")
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            fmt = probe.format
+            probe.verify()  # structure check without decoding pixels
+        if fmt not in ALLOWED_FORMATS:
+            raise BadImage(f"unsupported image format {fmt}")
+        img = Image.open(io.BytesIO(data))
+        width, height = img.size
+        if width * height > MAX_PIXELS:
+            raise BadImage("image dimensions are too large")
+        if (
+            fmt in {"JPEG", "PNG", "WEBP"}
+            and len(data) <= PASSTHROUGH_BYTES
+            and max(width, height) <= MAX_EDGE
+        ):
+            return data, f"image/{fmt.lower()}"
+        img.load()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError) as exc:
+        raise BadImage(f"not a readable image ({type(exc).__name__})") from exc
+
+    img = img.convert("RGB")
+    img.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=88, optimize=True)
+    return out.getvalue(), "image/jpeg"

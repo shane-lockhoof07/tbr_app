@@ -1,0 +1,567 @@
+/* Tailwind v4 syntax. The v3 `@tailwind base/components/utilities` directives
+   plus a tailwind.config.js are not what v4 reads: it wants a single import and
+   an explicit @source for the files to scan. With the old form, most utilities
+   were silently never emitted -- w-56 and min-h-0 among them. */
+@import 'tailwindcss';
+
+@source './**/*.{vue,js,ts}';
+@source '../index.html';
+
+:root {
+  /* The bookcase. The interior is the shaded back panel books stand against;
+     shelf boards and frame timbers are lighter, catching more light. */
+  --case-back: #3a2415;
+  --case-back-deep: #26170c;
+  --shelf-wood: #8a5a2b;
+  --shelf-wood-light: #b8813f;
+  --shelf-wood-dark: #5c3818;
+  --frame: #6b4423;
+  --frame-light: #96662f;
+
+  /* Text sits on dark wood, so the palette inverts: light ink, warm muted. */
+  --ink: #f4e4cd;
+  --ink-soft: #c9ad87;
+
+  /* Surfaces that lift off the back panel (search field, buttons, cards). */
+  --panel: rgba(255, 240, 214, 0.1);
+  --panel-strong: rgba(255, 240, 214, 0.18);
+  --edge: rgba(255, 225, 190, 0.2);
+
+  --shelf-board: 26px;
+
+  /* Semantic accents, so components shared between the dark bookcase and the
+     cream dialog page render legibly on both. Overridden by .open-book. */
+  --ok-bg: rgba(74, 222, 128, 0.22);
+  --ok-ink: #bbf7d0;
+  --alt-bg: rgba(129, 140, 248, 0.28);
+  --alt-ink: #c7d2fe;
+  --danger-bg: rgba(248, 113, 113, 0.16);
+  --danger-ink: #fecaca;
+  --danger-edge: rgba(248, 113, 113, 0.4);
+  --star-on: #fbbf24;
+  --star-off: rgba(244, 228, 205, 0.3);
+}
+
+.action-remove {
+  background: var(--danger-bg);
+  border-color: var(--danger-edge);
+  color: var(--danger-ink);
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--case-back-deep);
+  /* Installed on iOS the app runs under the status bar and notch
+     (apple-mobile-web-app-status-bar-style: black-translucent), so content
+     has to be inset or the header sits behind the clock. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* The virtual scroller needs a bounded viewport to work: it renders the items
+   that fit in its own height. With `min-height` and no fixed height, the app
+   grows to fit its content, the scroller reports the full list height, and
+   every row renders -- virtualization silently does nothing.
+   Fixing the chain (html/body/#app all exactly 100%) is what makes it real.
+   Views that should scroll as a whole page set their own overflow. */
+html,
+body,
+#app {
+  height: 100%;
+}
+
+/* Small viewport units track mobile browser chrome as it hides and shows,
+   which 100vh does not. */
+@supports (height: 100dvh) {
+  html,
+  body,
+  #app {
+    height: 100dvh;
+  }
+}
+
+/* The safe-area padding above eats into the viewport height, so the app fills
+   what is left rather than overflowing by the size of the insets. */
+body {
+  height: 100%;
+}
+
+#app {
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------------------
+   Bookcase surfaces
+   ------------------------------------------------------------------------- */
+
+/* The back panel of the case: vertical plank seams over a warm dark ground,
+   with a soft pool of light so the centre reads as recessed rather than flat. */
+.case-interior {
+  background-color: var(--case-back);
+  background-image:
+    radial-gradient(
+      ellipse 120% 85% at 50% 30%,
+      rgba(255, 200, 140, 0.11) 0%,
+      transparent 62%
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.3) 0 2px,
+      rgba(255, 220, 170, 0.05) 2px 4px,
+      transparent 4px 98px,
+      rgba(0, 0, 0, 0.17) 98px 99px,
+      transparent 99px 176px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.07) 0 1px,
+      transparent 1px 5px
+    ),
+    linear-gradient(to bottom, var(--case-back) 0%, var(--case-back-deep) 100%);
+}
+
+/* Vertical timber: the case's side stiles, and the divider beside the sidebar. */
+.case-frame {
+  background-color: #4a2e18;
+  background-image:
+    linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.25) 0%,
+      rgba(255, 220, 170, 0.05) 30%,
+      rgba(0, 0, 0, 0.1) 70%,
+      rgba(0, 0, 0, 0.5) 100%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.1) 0 2px,
+      transparent 2px 9px,
+      rgba(255, 220, 170, 0.055) 9px 10px,
+      transparent 10px 24px
+    );
+}
+
+/* The rail above the shelves — the case's cornice. */
+.case-cornice {
+  background-color: var(--frame);
+  background-image:
+    linear-gradient(
+      to bottom,
+      var(--frame-light) 0%,
+      var(--frame) 42%,
+      rgba(0, 0, 0, 0.38) 100%
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.1) 0 1px,
+      transparent 1px 11px,
+      rgba(255, 220, 170, 0.05) 11px 12px,
+      transparent 12px 27px
+    );
+  box-shadow: 0 5px 12px -3px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------------------------------------------------------------------------
+   Books
+   ------------------------------------------------------------------------- */
+
+/* A book, rather than a flat rectangle: a darker spine down the left edge, a
+   thin page-block on the right, and a shadow to lift it off the shelf. */
+.book-cover {
+  position: relative;
+  border-radius: 2px 5px 5px 2px;
+  overflow: hidden;
+  background: #6b4a2c;
+}
+
+/* Spine: a dark gradient with a highlight where the cover creases open. */
+.book-cover::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9%;
+  min-width: 5px;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.5) 0%,
+    rgba(0, 0, 0, 0.26) 42%,
+    rgba(255, 255, 255, 0.14) 72%,
+    rgba(0, 0, 0, 0.18) 100%
+  );
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Page block along the fore edge. */
+.book-cover::after {
+  content: '';
+  position: absolute;
+  inset: 2% 0 2% auto;
+  width: 3px;
+  background: repeating-linear-gradient(to right, #fdf6e8 0 1px, #cbb695 1px 2px);
+  border-radius: 0 3px 3px 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.book-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A book standing on a shelf: an ambient shadow plus a tight, dark contact
+   shadow at the base where it meets the board. */
+.book-standing {
+  box-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.5),
+    0 8px 16px -6px rgba(0, 0, 0, 0.55),
+    0 5px 4px -3px rgba(0, 0, 0, 0.65);
+}
+
+/* ---------------------------------------------------------------------------
+   Shelves
+   ------------------------------------------------------------------------- */
+
+.shelf-scroller {
+  overflow-x: hidden;
+}
+
+/* One row of books standing on a shelf. Books align to the bottom so their
+   bases rest on the board regardless of cover height; the board is drawn as a
+   ::after so it spans the row edge to edge without affecting the grid. */
+.shelf-row {
+  position: relative;
+  display: grid;
+  align-items: end;
+  padding-bottom: var(--shelf-board);
+}
+
+/* The board: a lit top surface above a darker front edge, so the shelf reads as
+   a plank seen slightly from above rather than a painted stripe. */
+.shelf-row::after {
+  content: '';
+  position: absolute;
+  left: -22px;
+  right: -22px;
+  bottom: 0;
+  height: var(--shelf-board);
+  background: linear-gradient(
+    to bottom,
+    #c68d45 0%,
+    var(--shelf-wood-light) 16%,
+    var(--shelf-wood) 40%,
+    var(--shelf-wood-dark) 68%,
+    #3d240e 100%
+  );
+  border-radius: 1px 1px 3px 3px;
+  box-shadow:
+    0 6px 12px -2px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 230, 190, 0.45),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+  z-index: 0;
+}
+
+/* Grain, confined to the plank's lit top face. */
+.shelf-row::before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  right: -22px;
+  bottom: 0;
+  height: var(--shelf-board);
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(60, 33, 8, 0.24) 0 1px,
+    transparent 1px 9px,
+    rgba(255, 235, 200, 0.13) 9px 10px,
+    transparent 10px 23px
+  );
+  -webkit-mask-image: linear-gradient(to bottom, #000 0 55%, transparent 55%);
+  mask-image: linear-gradient(to bottom, #000 0 55%, transparent 55%);
+  border-radius: 1px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Books sit above the board. */
+.shelf-book {
+  position: relative;
+  z-index: 2;
+}
+
+/* Series-grouped view: the same shelf look. The board is drawn per card rather
+   than per row because a series may not fill its last row, and a
+   container-level board would either stop mid-row or run under empty cells.
+   Adjacent segments overhang half the column gap so they meet without a seam.
+
+   The flat grid (BookGrid) draws one plank per row instead, since it already
+   controls its own row height for virtualization and always fills its rows. */
+.shelf-plank {
+  position: relative;
+  padding-bottom: 14px;
+}
+
+/* Inset the cover within its cell so the book is smaller and the padding around
+   it grows, matching the flat grid's proportions. */
+.shelf-grid .shelf-plank .book-cover {
+  width: 78%;
+  margin-inline: auto;
+}
+
+.shelf-grid .shelf-plank::after {
+  content: '';
+  position: absolute;
+  left: -10px;
+  right: -10px;
+  bottom: 0;
+  height: 14px;
+  background: linear-gradient(
+    to bottom,
+    #c68d45 0%,
+    var(--shelf-wood-light) 16%,
+    var(--shelf-wood) 40%,
+    var(--shelf-wood-dark) 68%,
+    #3d240e 100%
+  );
+  box-shadow:
+    0 4px 9px -2px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 230, 190, 0.4);
+  z-index: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Motion
+   ------------------------------------------------------------------------- */
+
+/* Books arriving on a shelf as it scrolls into view: they tilt up from the
+   board and settle, as if being stood upright. The transform origin is the
+   base of the book so it pivots on the shelf rather than in mid-air. */
+@keyframes book-stand-up {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(38deg) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0);
+  }
+}
+
+.book-arrive {
+  transform-origin: 50% 100%;
+  /* Held until the row is genuinely visible — the scroller mounts rows 400px
+     early, so animating on mount meant the effect was over before you saw it. */
+  opacity: 0;
+}
+
+.row-visible .book-arrive {
+  animation: book-stand-up 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Each book in a row starts a beat after the one to its left, so a shelf
+   fills left-to-right rather than snapping in all at once. */
+.row-visible .book-arrive:nth-child(2) { animation-delay: 55ms; }
+.row-visible .book-arrive:nth-child(3) { animation-delay: 110ms; }
+.row-visible .book-arrive:nth-child(4) { animation-delay: 165ms; }
+.row-visible .book-arrive:nth-child(5) { animation-delay: 220ms; }
+.row-visible .book-arrive:nth-child(6) { animation-delay: 275ms; }
+.row-visible .book-arrive:nth-child(7) { animation-delay: 330ms; }
+
+/* The captions above follow the same stagger, a touch softer. */
+@keyframes caption-arrive {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.caption-arrive {
+  opacity: 0;
+}
+
+.row-visible .caption-arrive {
+  animation: caption-arrive 380ms ease-out both;
+}
+
+.row-visible .caption-arrive:nth-child(2) { animation-delay: 55ms; }
+.row-visible .caption-arrive:nth-child(3) { animation-delay: 110ms; }
+.row-visible .caption-arrive:nth-child(4) { animation-delay: 165ms; }
+.row-visible .caption-arrive:nth-child(5) { animation-delay: 220ms; }
+.row-visible .caption-arrive:nth-child(6) { animation-delay: 275ms; }
+.row-visible .caption-arrive:nth-child(7) { animation-delay: 330ms; }
+
+/* A row the reader has already scrolled past renders settled. Must come after
+   the .row-visible rules above: both are single-class selectors, so source
+   order is what decides, and scrolling back over a shelf should not replay its
+   entrance. */
+.row-settled .book-arrive,
+.row-settled .caption-arrive {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
+}
+
+/* --- The dialog as a book being opened -----------------------------------
+
+   The panel starts edge-on, as a closed book seen from its fore edge, and
+   swings open around its left edge — the spine. rotateY on a perspective
+   parent is what sells the cover swinging rather than the panel just scaling. */
+@keyframes book-open {
+  from {
+    opacity: 0;
+    /* Closed: both halves folded together on the centre line. */
+    transform: scaleX(0.02) scaleY(0.86);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes book-close {
+  from { opacity: 1; transform: scaleX(1) scaleY(1); }
+  to { opacity: 0; transform: scaleX(0.02) scaleY(0.9); }
+}
+
+/* The page content should not stretch with the covers as they part, so it
+   fades in once the spread is most of the way open. */
+@keyframes page-settle {
+  from { opacity: 0; }
+  60% { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.dialog-stage {
+  perspective: 1800px;
+  perspective-origin: 50% 45%;
+}
+
+.book-opening {
+  /* Centre origin, so it expands outward from the middle fold in both
+     directions rather than swinging on one edge. */
+  transform-origin: 50% 50%;
+  animation: book-open 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.book-opening > * {
+  animation: page-settle 440ms ease-out both;
+}
+
+.book-closing {
+  transform-origin: 50% 50%;
+  animation: book-close 240ms ease-in both;
+}
+
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.backdrop-fade {
+  animation: backdrop-in 260ms ease-out both;
+}
+
+/* --- The dialog surface: an open book -------------------------------------
+
+   Two cream pages with a gutter down the middle where the spine folds, a
+   subtle curl of shadow either side of it, and page edges stacked along the
+   outer sides. */
+.open-book {
+  position: relative;
+  background:
+    /* The centre fold: a broad, soft gradient rather than a drawn line, so it
+       reads as pages curving into the gutter. */
+    linear-gradient(
+      to right,
+      transparent 38%,
+      rgba(120, 92, 58, 0.06) 45%,
+      rgba(110, 82, 48, 0.11) 49%,
+      rgba(105, 78, 45, 0.13) 50%,
+      rgba(110, 82, 48, 0.11) 51%,
+      rgba(120, 92, 58, 0.06) 55%,
+      transparent 62%
+    ),
+    /* Page tone, warmer toward the outer edges where a real page curves away. */
+    linear-gradient(
+      to right,
+      #d9c4a0 0%,
+      #f2e6cf 6%,
+      #f7eeda 26%,
+      #f4e8d2 50%,
+      #f7eeda 74%,
+      #f2e6cf 94%,
+      #d9c4a0 100%
+    );
+  box-shadow:
+    0 30px 60px -12px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(90, 62, 34, 0.3);
+}
+
+/* Page edges: a thin stack of leaves along each outer edge. */
+.open-book::before,
+.open-book::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 5px;
+  background: repeating-linear-gradient(
+    to right,
+    #fdf8ec 0 1px,
+    #cdb896 1px 2px
+  );
+  pointer-events: none;
+}
+
+.open-book::before {
+  left: -5px;
+  border-radius: 3px 0 0 3px;
+  box-shadow: -1px 0 2px rgba(0, 0, 0, 0.35);
+}
+
+.open-book::after {
+  right: -5px;
+  border-radius: 0 3px 3px 0;
+  box-shadow: 1px 0 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Ink on paper: the dialog inverts the app's light-on-dark palette, and the
+   accents darken to stay legible against cream. */
+.open-book {
+  --ink: #3b2a1d;
+  --ink-soft: #6f5740;
+  --panel: rgba(90, 62, 34, 0.07);
+  --panel-strong: rgba(90, 62, 34, 0.14);
+  --edge: rgba(90, 62, 34, 0.28);
+  --ok-bg: rgba(21, 128, 61, 0.16);
+  --ok-ink: #14532d;
+  --alt-bg: rgba(67, 56, 202, 0.14);
+  --alt-ink: #312e81;
+  --danger-bg: rgba(185, 28, 28, 0.12);
+  --danger-ink: #991b1b;
+  --danger-edge: rgba(185, 28, 28, 0.35);
+  --star-on: #d97706;
+  --star-off: rgba(90, 62, 34, 0.28);
+  color: var(--ink);
+}
+
+/* Anyone who asks for less motion gets the result without the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .book-arrive,
+  .caption-arrive,
+  .row-visible .book-arrive,
+  .row-visible .caption-arrive,
+  .book-opening,
+  .book-closing,
+  .backdrop-fade {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

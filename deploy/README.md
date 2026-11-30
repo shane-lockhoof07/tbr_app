@@ -1,0 +1,97 @@
+# Deploying
+
+The manifests target a single-node **k3s** cluster with its stock Traefik ingress and
+`local-path` storage, which is how the app runs on a Raspberry Pi 5. Any Kubernetes with an
+ingress controller and a ReadWriteOnce storage class will do with small changes.
+
+```
+deploy/
+├── k8s/base/          the app: namespace, volume, network policies, api, frontend, ingress
+├── k8s/demo/          a separate, self-contained public demo (no secrets, resets nightly)
+├── k8s/SECRETS.md     the one secret to create by hand
+└── k8s-update.sh      build, push to a local registry, apply, roll out
+```
+
+## First deploy
+
+1. Create the namespace and secret: [k8s/SECRETS.md](k8s/SECRETS.md).
+2. Write an overlay for your hostname (below), or use the base as-is to try it on
+   `tbr.example.com`.
+3. On the node, from this repo:
+   ```bash
+   deploy/k8s-update.sh --overlay ../my-config/tbr/overlay
+   ```
+4. Create the first admin:
+   ```bash
+   kubectl exec -it deployment/api -n tbr-app -- \
+     python -m app.cli create-admin --username alice --display-name "Alice"
+   ```
+5. Set the volume's reclaim policy to `Retain` (the command is in
+   `k8s/base/api-pvc.yaml`), so deleting the claim can never delete the database.
+
+After that, `deploy/k8s-update.sh --overlay …` is the whole redeploy.
+
+## Your overlay
+
+Keep it outside this repo; it's where your real hostnames and addresses live.
+
+```yaml
+# my-config/tbr/overlay/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../tbr-app/deploy/k8s/base      # path to this repo's base
+patches:
+  # Your hostname
+  - target: { kind: Ingress, name: tbr }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: books.home.example
+  # A self-hosted Immich on the LAN: the app's outbound guard and the
+  # NetworkPolicy must both allow it.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: api, namespace: tbr-app }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:   # merged by name into the base's entries
+                  - { name: IMMICH_BASE_URL, value: "http://192.168.1.20:2283" }
+                  - { name: OUTBOUND_ALLOW_HOSTS, value: "192.168.1.20" }
+  - target: { kind: NetworkPolicy, name: api }
+    patch: |-
+      - op: add
+        path: /spec/egress/0
+        value:
+          to: [ { ipBlock: { cidr: 192.168.1.20/32 } } ]
+          ports: [ { protocol: TCP, port: 2283 } ]
+```
+
+A local model server (Ollama on another machine) works the same way: add its host to
+`OUTBOUND_ALLOW_HOSTS` and give it an egress rule for its port.
+
+`deploy/k8s-update.sh` renders with `--load-restrictor=LoadRestrictionsNone`, because the
+overlay lives outside this repo.
+
+## Backups
+
+The database is one SQLite file. Take a consistent copy while the app runs:
+
+```bash
+kubectl exec deployment/api -n tbr-app -- python -c \
+  "import sqlite3; s=sqlite3.connect('/data/tbr.db'); d=sqlite3.connect('/tmp/b.db'); s.backup(d); d.close()"
+kubectl cp tbr-app/$(kubectl get pod -n tbr-app -l app=api -o jsonpath='{.items[0].metadata.name}'):/tmp/b.db ./tbr-$(date +%F).db
+```
+
+Also keep the `tbr_master_keys` value from the secret. Without it, saved API keys must be
+re-entered; books are unaffected.
+
+## Demo
+
+`k8s/demo/demo.yaml` is a separate namespace running with `TBR_DEMO=true`. It has synthetic
+data, canned AI answers, no secrets and no persistent volume, and it can reach nothing on
+the LAN. See the comments in the file.

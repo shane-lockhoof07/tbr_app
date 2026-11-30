@@ -1,0 +1,32 @@
+# Ingress for the TBR app.
+#
+# Serves the app under /tbr, so it can share a hostname with other apps.
+# Replace the host in an overlay (deploy/README.md).
+#
+# Only /tbr is routed. The frontend's nginx proxies /tbr/api/ through to the
+# api service, so the API needs no rule of its own and is never exposed
+# directly.
+#
+# Written for Traefik (the k3s default); for another controller change the
+# class and the annotations.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tbr
+  namespace: tbr-app
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: tbr.example.com
+      http:
+        paths:
+          - path: /tbr
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

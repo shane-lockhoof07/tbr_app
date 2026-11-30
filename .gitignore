@@ -1,0 +1,81 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Backend
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# iOS
+app/ios/App/Pods/
+app/ios/App/App.xcworkspace/xcshareddata/
+app/ios/App/App.xcodeproj/xcuserdata/
+app/ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.moved-aside
+DerivedData/
+.build/
+
+# Android (for future)
+app/android/app/build/
+app/android/.gradle/
+app/android/local.properties
+app/android/.idea/
+*.iml
+
+# Capacitor
+app/android/
+app/.capacitor/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# local env
+.env
+
+# Python virtualenv
+.venv/

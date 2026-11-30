@@ -1,0 +1,11 @@
+{
+  "appId": "com.tbr.books",
+  "appName": "TBR Books",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "automatic"
+  }
+}

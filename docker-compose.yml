@@ -1,0 +1,61 @@
+# TBR app stack.
+#
+#   docker compose up -d --build
+#   docker compose exec api python -m seed.seed --count 400
+#
+# The API applies its own migrations on start. Its SQLite database lives in
+# the tbr-data volume.
+
+services:
+  api:
+    build:
+      context: ./api
+    container_name: tbr-api
+    environment:
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8090}
+      # Secure cookies need HTTPS; set false only for plain-HTTP local use.
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # nginx in the web container appends one X-Forwarded-For hop.
+      FORWARDED_HOPS: ${FORWARDED_HOPS:-1}
+      IMMICH_BASE_URL: ${IMMICH_BASE_URL:-}
+      IMMICH_API_KEY: ${IMMICH_API_KEY:-}
+      IMMICH_ALBUM_NAME: ${IMMICH_ALBUM_NAME:-TBR Inbox}
+      TBR_MASTER_KEYS: ${TBR_MASTER_KEYS:-}
+      OUTBOUND_ALLOW_HOSTS: ${OUTBOUND_ALLOW_HOSTS:-}
+      INGEST_ENABLED: ${INGEST_ENABLED:-true}
+      # Public demo mode: synthetic data, canned AI, nightly reset.
+      TBR_DEMO: ${TBR_DEMO:-false}
+      JOBS_ENABLED: ${JOBS_ENABLED:-true}
+      REFINE_WINDOW: ${REFINE_WINDOW:-01:00-06:00}
+      TIMEZONE: ${TIMEZONE:-UTC}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
+    volumes:
+      - tbr-data:/data
+    ports:
+      - "${API_PORT:-8091}:8000"
+    networks:
+      - tbr-net
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./app
+      args:
+        # Baked in at build time: Vite inlines env vars into the bundle.
+        VITE_API_BASE: ${VITE_API_BASE:-/tbr/api}
+    container_name: tbr-web
+    ports:
+      - "${WEB_PORT:-8090}:8080"
+    depends_on:
+      - api
+    networks:
+      - tbr-net
+    restart: unless-stopped
+
+volumes:
+  tbr-data:
+
+networks:
+  tbr-net:

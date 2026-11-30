@@ -1,0 +1,19 @@
+# The API's SQLite database. ReadWriteOnce on the node's NVMe (local-path):
+# SQLite needs a local filesystem with working locks, never NFS/SMB.
+#
+# local-path's reclaim policy is Delete, so deleting this claim would delete
+# the database. After the first bind, flip the volume to Retain:
+#   PV=$(kubectl get pvc tbr-data -n tbr-app -o jsonpath='{.spec.volumeName}')
+#   kubectl patch pv "$PV" -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tbr-data
+  namespace: tbr-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi

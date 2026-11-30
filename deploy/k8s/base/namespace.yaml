@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tbr-app
+  labels:
+    # Set explicitly so NetworkPolicies elsewhere can select this namespace.
+    kubernetes.io/metadata.name: tbr-app
+    # Pod Security "restricted": no root, no privilege escalation, no extra
+    # capabilities, no host access. Every pod this app runs meets it.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

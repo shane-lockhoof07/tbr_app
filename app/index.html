@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <title>My Books</title>
+    <meta name="description" content="Your to-be-read list and library" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- iOS ignores the web manifest for home-screen installs and reads these
+         instead: without them, adding to the home screen gives a screenshot
+         thumbnail for an icon and opens in Safari with full browser chrome. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Books" />
+    <!-- black-translucent lets the bookcase run under the status bar; the app
+         accounts for the notch with viewport-fit=cover and safe-area insets. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+    <meta name="theme-color" content="#3a2415" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
