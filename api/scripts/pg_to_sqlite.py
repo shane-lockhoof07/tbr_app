@@ -8,8 +8,10 @@ What it does, in order:
 1. Refuses to run if the Postgres schema is not the last Postgres-era revision
    (9d310b15ce32), or if the SQLite file already exists. Pass --force to
    overwrite a previous *trial* run.
-2. Builds the SQLite schema with `alembic upgrade head`, the same way the app
-   does, so the result is a normal, migratable database.
+2. Builds the SQLite schema at `0001_baseline` (the SQLite twin of that last
+   Postgres revision), so the result is a normal, migratable database. The
+   later migrations (accounts, AI settings, ...) run when the new API starts,
+   exactly as they would on any older database.
 3. Copies every row of `books` and `immich_assets` through the app's own table
    definitions, so types are converted exactly as the app converts them.
 4. Reads every row back out of SQLite and compares it, field by field, with
@@ -53,10 +55,28 @@ def canonical(value):
     return value
 
 
-async def read_postgres(pg_url: str) -> tuple[str, dict[str, list[dict]]]:
+async def connect_with_retry(pg_url: str, *, attempts: int = 20, delay: float = 3.0):
+    """Connect, retrying for about a minute.
+
+    In Kubernetes a brand-new pod can be refused (or unable to resolve DNS) for
+    the first few seconds, until the NetworkPolicy controller has added its
+    address to the allow rules. A one-shot job connects immediately, so without
+    this it fails every time.
+    """
     import asyncpg
 
-    conn = await asyncpg.connect(pg_url)
+    for attempt in range(1, attempts + 1):
+        try:
+            return await asyncpg.connect(pg_url)
+        except (OSError, asyncio.TimeoutError) as exc:
+            if attempt == attempts:
+                raise
+            print(f"Postgres not reachable yet ({type(exc).__name__}); retry {attempt}/{attempts - 1}")
+            await asyncio.sleep(delay)
+
+
+async def read_postgres(pg_url: str) -> tuple[str, dict[str, list[dict]]]:
+    conn = await connect_with_retry(pg_url)
     try:
         revision = await conn.fetchval("SELECT version_num FROM alembic_version")
         data = {}
@@ -75,23 +95,41 @@ async def read_postgres(pg_url: str) -> tuple[str, dict[str, list[dict]]]:
         await conn.close()
 
 
+BASELINE = "0001_baseline"
+
+
+async def baseline_tables(engine) -> dict:
+    """The app's own table definitions (so values convert exactly as the app
+    converts them), trimmed to the columns the baseline schema has. The full
+    current models have columns that only later migrations add."""
+    from sqlalchemy import MetaData, Table, text
+
+    from app.models.book import Book, ImmichAsset
+
+    out, meta = {}, MetaData()
+    async with engine.connect() as conn:
+        for name, model in (("books", Book.__table__), ("immich_assets", ImmichAsset.__table__)):
+            present = {r[1] for r in await conn.execute(text(f"PRAGMA table_info({name})"))}
+            out[name] = Table(name, meta, *[c._copy() for c in model.c if c.name in present])
+    return out
+
+
 async def write_sqlite(sqlite_path: Path, data: dict[str, list[dict]]) -> None:
     from sqlalchemy import insert
 
     from app.db import make_engine
-    from app.models.book import Book, ImmichAsset
     from app.text import normalize
 
-    tables = {"books": Book.__table__, "immich_assets": ImmichAsset.__table__}
     engine = make_engine(f"sqlite+aiosqlite:///{sqlite_path.as_posix()}")
     try:
+        tables = await baseline_tables(engine)
         async with engine.begin() as conn:
             for name in TABLES:
                 table = tables[name]
                 rows = []
                 for row in data[name]:
                     row = {k: v for k, v in row.items() if k in table.c}
-                    if name == "books":
+                    if name == "books" and "title_norm" in table.c:
                         row["title_norm"] = normalize(row["title"])
                     rows.append(row)
                 if rows:
@@ -104,13 +142,12 @@ async def verify(sqlite_path: Path, data: dict[str, list[dict]]) -> list[str]:
     from sqlalchemy import select
 
     from app.db import make_engine
-    from app.models.book import Book, ImmichAsset
 
-    tables = {"books": Book.__table__, "immich_assets": ImmichAsset.__table__}
     keys = {"books": "id", "immich_assets": "asset_id"}
     problems: list[str] = []
     engine = make_engine(f"sqlite+aiosqlite:///{sqlite_path.as_posix()}")
     try:
+        tables = await baseline_tables(engine)
         async with engine.connect() as conn:
             for name in TABLES:
                 table, key = tables[name], keys[name]
@@ -160,7 +197,7 @@ def main() -> int:
 
     sqlite_path.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        [sys.executable, "-m", "alembic", "upgrade", BASELINE],
         cwd=API_DIR,
         env={**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{sqlite_path.as_posix()}"},
         check=True,
