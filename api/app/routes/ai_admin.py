@@ -23,6 +23,7 @@ from app.models.ai import AICall, AIProvider, AIRoute, AppSetting, Policy, Provi
 from app.models.user import User
 from app.services.ai import pricing, router as ai_router
 from app.services.ai.base import ProviderError
+from app.services.ai.model_hub import DEFAULT_URL as MODEL_HUB_URL
 
 router = APIRouter(prefix="/api/admin/ai", tags=["admin-ai"])
 
@@ -118,7 +119,9 @@ async def _checked_url(url: str | None, kind: ProviderKind) -> str | None:
     if not url:
         if kind is ProviderKind.openai_compatible:
             raise HTTPException(422, detail="An OpenAI-compatible provider needs a base URL")
-        return None
+        if kind is not ProviderKind.model_hub:
+            return None
+        url = MODEL_HUB_URL
     try:
         return await asyncio.to_thread(netguard.check, url)
     except netguard.BlockedURL as exc:
@@ -159,6 +162,8 @@ async def create_provider(
     base_url = await _checked_url(body.base_url, body.kind)
     if body.kind is ProviderKind.anthropic and not body.api_key:
         raise HTTPException(422, detail="An Anthropic provider needs an API key")
+    if body.kind is ProviderKind.model_hub and not body.api_key:
+        raise HTTPException(422, detail="A model-hub provider needs its app token")
     taken = (await session.execute(select(AIProvider.id).where(AIProvider.name == body.name))).first()
     if taken:
         raise HTTPException(409, detail="A provider with that name exists")

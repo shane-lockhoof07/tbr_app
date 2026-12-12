@@ -32,6 +32,9 @@ class ProviderKind(str, enum.Enum):
     # Anything speaking the OpenAI chat-completions dialect: Ollama, vLLM,
     # llama.cpp server, LM Studio. Used for local models.
     openai_compatible = "openai_compatible"
+    # Local models behind model-hub, the home's GPU queue. The key is the
+    # app token from `model-hub client-add tbr --role app`.
+    model_hub = "model_hub"
 
 
 class Policy(str, enum.Enum):

@@ -17,6 +17,7 @@ from app.models.user import AuditEvent
 from app.services.ai import pricing, router
 from app.services.ai.anthropic_provider import AnthropicProvider
 from app.services.ai.base import ProviderError, Refused, Usage, VisionRequest, VisionResult
+from app.services.ai.model_hub import DEFAULT_URL, ModelHubProvider
 from app.services.ai.openai_compat import OpenAICompatibleProvider
 
 KEY = "sk-ant-api03-THIS-IS-A-FAKE-TEST-KEY-abcd"
@@ -116,6 +117,7 @@ class TestNetguard:
 # --------------------------------------------------------------- logscrub --
 class TestLogScrub:
     def test_scrubs_known_shapes(self):
+        assert "abcdefgh1234" not in logscrub.scrub("token mh_abcdefgh1234 rejected")
         line = f"key={KEY} Authorization: Bearer abcdef123456789 x-api-key: 'immich-secret-99'"
         out = logscrub.scrub(line)
         assert KEY not in out and "abcdef123456789" not in out and "immich-secret-99" not in out
@@ -214,6 +216,66 @@ class TestOpenAICompatible:
         assert out.data == {"books": [1]} and out.usage.input_tokens == 900
 
 
+class TestModelHub:
+    REPLY = {
+        "model": "gemma4:26b",
+        "choices": [{"message": {"content": "{\"books\": []}"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+    }
+
+    def provider(self, handler, **kw):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        return ModelHubProvider("http://hub:8080", "mh_test", http_client=client, **kw)
+
+    @pytest.mark.parametrize("effort, reasoning, max_tokens", [
+        ("low", "none", 2048), ("high", "high", 16384), ("max", "high", 16384), (None, None, 16384),
+    ])
+    async def test_call_shape(self, effort, reasoning, max_tokens):
+        sent = []
+
+        def handler(req):
+            sent.append(req)
+            return httpx.Response(200, json=self.REPLY)
+
+        out = await self.provider(handler, priority="interactive").extract("gemma4:26b", request(effort=effort))
+        body = json.loads(sent[0].content)
+        assert str(sent[0].url) == "http://hub:8080/v1/chat/completions"
+        assert sent[0].headers["authorization"] == "Bearer mh_test"
+        assert sent[0].headers["x-model-hub-priority"] == "interactive"
+        assert sent[0].headers["x-model-hub-kind"] == "read_books"
+        assert (body.get("reasoning_effort"), body["max_tokens"]) == (reasoning, max_tokens)
+        assert out.data == {"books": []}
+
+    @pytest.mark.parametrize("failure, error_class", [
+        (httpx.ReadTimeout("slow"), "queue_busy"), (httpx.ConnectError("down"), "queue_busy"),
+        (503, "queue_busy"), (504, "queue_busy"),
+        (401, "auth"), (404, "model_not_found"), (502, "server_error"),
+    ])
+    async def test_errors(self, failure, error_class):
+        def handler(req):
+            if isinstance(failure, Exception):
+                raise failure
+            return httpx.Response(failure)
+
+        with pytest.raises(ProviderError) as e:
+            await self.provider(handler).extract("gemma4:26b", request())
+        assert e.value.error_class == error_class
+
+    async def test_connection_test_only_lists_models(self):
+        sent = []
+
+        def handler(req):
+            sent.append((req.method, req.url.path))
+            return httpx.Response(200, json={"data": [{"id": "gemma4:26b"}, {"id": "embed:latest"}]})
+
+        await self.provider(handler).test("gemma4:26b")
+        await self.provider(handler).test("embed")
+        with pytest.raises(ProviderError) as e:
+            await self.provider(handler).test("claude-haiku-5-5")
+        assert e.value.error_class == "model_not_found"
+        assert set(sent) == {("GET", "/v1/models")}
+
+
 # ------------------------------------------------------------------ pricing --
 class TestPricing:
     def test_known_and_unknown(self):
@@ -307,6 +369,33 @@ class TestRouter:
         # Bob has his own budget.
         await router.run_vision("extract_books", router.Tier.fast, request(), user_id=users["bob"].id)
         assert len(fake.calls) == 1
+
+
+    async def test_model_hub_priority_and_no_spend_limit(
+        self, admin_client, fake, users, monkeypatch, session_factory
+    ):
+        from app.models.ai import UserLimit
+
+        monkeypatch.setenv(netguard.ENV_VAR, "api.model-hub.svc.cluster.local")
+        monkeypatch.setattr(netguard, "_resolve", resolver("10.43.77.1"))
+        hub = {"name": "hub", "kind": "model_hub"}
+        assert (await admin_client.post("/api/admin/ai/providers", json=hub)).status_code == 422  # no token
+        r = await admin_client.post("/api/admin/ai/providers", json={**hub, "api_key": "mh_fake_token_1234"})
+        assert r.status_code == 201 and r.json()["base_url"] == DEFAULT_URL
+        pid = r.json()["id"]
+        r = await admin_client.put("/api/admin/ai/routes/extract_books", json={
+            "policy": "fast_then_refine",
+            "fast_provider_id": pid, "fast_model": "gemma4:26b",
+            "strong_provider_id": pid, "strong_model": "qwen3.5:35b",
+        })
+        assert r.status_code == 200
+        async with session_factory() as s:
+            s.add(UserLimit(user_id=users["alice"].id, monthly_usd=0))
+            await s.commit()
+        await router.run_vision("extract_books", router.Tier.fast, request(), user_id=users["alice"].id)
+        await router.run_vision("extract_books", router.Tier.strong, request(), user_id=users["alice"].id, job_id=7)
+        assert [t.priority for t in fake.seen] == ["interactive", "bulk"]
+        assert isinstance(router.make_provider(fake.seen[0]), ModelHubProvider)
 
 
 # ------------------------------------------------------------- settings API --

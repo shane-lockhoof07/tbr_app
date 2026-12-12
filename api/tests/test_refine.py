@@ -326,3 +326,13 @@ class TestExport:
         await ingest_fast(session_factory, users["alice"], network, ("Circe", "", 0.9))
         monkeypatch.setattr(export_labels, "SessionLocal", session_factory)
         assert await export_labels.export("bob", tmp_path) == (0, 0)
+
+
+async def test_busy_local_queue_defers_the_job(network, users, monkeypatch):
+    async def busy(image, **kw):
+        raise extract.ExtractionUnavailable("queue busy", "queue_busy")
+
+    monkeypatch.setattr(extract, "extract_books", busy)
+    with pytest.raises(jobs.RetryLater) as e:
+        await refine.refine_asset(ASSET, users["alice"].id, job_id=1)
+    assert e.value.delay == timedelta(minutes=30)

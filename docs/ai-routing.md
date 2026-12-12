@@ -34,6 +34,7 @@ environment key works without any setup.
 | Kind | Covers |
 |---|---|
 | `anthropic` | The official Anthropic SDK. Structured output via tool use; effort and refusal fallbacks are passed through. |
+| `model_hub` | Local models on the home GPU, through [model-hub](#local-models-through-model-hub)'s queue. |
 | `openai_compatible` | Anything speaking the OpenAI chat-completions dialect with JSON-schema output: OpenAI, OpenRouter, Gemini's OpenAI endpoint, or a local Ollama, vLLM, llama.cpp or LM Studio server. The key is optional. |
 
 Provider keys are stored encrypted (AES-256-GCM, see the [threat model](threat-model.md)),
@@ -48,7 +49,33 @@ Per tier:
   reason.
 - **Off.**
 
-### Local models
+### Local models through model-hub
+model-hub runs the home's local models one at a time on the GPU machine. It wakes the
+machine when needed, groups calls by model, and logs every call on its dashboard. The app
+sends readings to its OpenAI-compatible `/v1/chat/completions`, which queues each call and
+answers once it has run. model-hub's `docs/INTEGRATION.md` is the contract.
+
+1. In model-hub: `model-hub client-add tbr --role app`. It prints the token once.
+2. In **Administration › AI**: add a provider of kind *model-hub*, paste the token, and leave
+   the base URL blank for the in-cluster default
+   (`http://api.model-hub.svc.cluster.local:8080`). **Test connection** checks that model-hub
+   serves the model. It only lists models, so it never wakes the GPU.
+3. Point a tier (or both) at it, with a vision model the queue serves. For example, fast
+   `gemma4:26b` at effort *low*, and strong `qwen3.5:35b` at *high*. Big models run only in
+   model-hub's big-model window (23:00–06:00), which covers the default overnight window.
+   Don't use one for the fast tier: new screenshots would wait until night.
+
+| | How it's sent |
+|---|---|
+| Priority | `interactive` for a screenshot that just arrived, `bulk` for the overnight pass. |
+| Effort | Becomes `reasoning_effort`: `low` turns thinking off, `medium`/`high` pass through, `xhigh`/`max` are `high`. Unless thinking is off, `max_tokens` is raised to 16k, because thinking counts against it. |
+| Job | Each call shows on model-hub's dashboard as kind `read_books`. |
+| Waiting | A new screenshot waits up to 5 minutes, an overnight reading up to 50. If the wait runs out or model-hub is away, the reading is `queue_busy`, not failed: the screenshot is marked *waiting* and the next Immich poll takes it again, and an overnight job retries in 30 minutes without using one of its 3 attempts. A request that hasn't started is withdrawn when the app stops waiting. |
+
+Local calls cost nothing, so monthly limits don't apply to them. Their tokens are still
+recorded.
+
+### Another local model
 A local server is just an `openai_compatible` provider whose base URL is on your network.
 Two deploy-time settings must allow it, by design not from the UI:
 1. `OUTBOUND_ALLOW_HOSTS` must list the host, or the outbound guard refuses private

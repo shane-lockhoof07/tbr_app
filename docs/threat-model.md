@@ -59,7 +59,8 @@ Details: [auth-and-roles.md](auth-and-roles.md).
   never from the UI. Private, loopback, link-local and VPN ranges are refused otherwise.
 - They're checked when saved and again before each use.
 - The NetworkPolicy enforces the same rule underneath. The API pod may reach DNS and public
-  addresses on 443 only, plus any LAN host an overlay explicitly adds.
+  addresses on 443, and model-hub's pods on 8080 (the home GPU queue, which takes only
+  requests that carry its app token), plus any LAN host an overlay explicitly adds.
 
 ### Secrets
 - Keys entered in the app are encrypted with AES-256-GCM under a master key that exists only

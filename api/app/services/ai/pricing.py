@@ -6,7 +6,7 @@ workout-tracker's scripts/ai-spend.sh pattern reads real spend).
 
 An Anthropic model missing from this table is priced as the most expensive
 one listed, so a typo or a new model can only make limits stricter, never
-looser. Local (OpenAI-compatible) models cost nothing per token.
+looser. Local (OpenAI-compatible, model-hub) models cost nothing per token.
 """
 
 from __future__ import annotations

@@ -75,6 +75,8 @@ class ResolvedTier:
     effort: str | None
     source: str  # "database" | "environment" | "default"
     fallback: str | None = None  # "default" | "off" | model id
+    # model-hub's queue priority: "interactive" | "bulk". Others ignore it.
+    priority: str = "bulk"
 
     def __repr__(self) -> str:  # never print the key
         return (
@@ -222,6 +224,7 @@ async def limit_for(session: AsyncSession, user_id: uuid.UUID) -> float:
 
 def make_provider(tier: ResolvedTier):
     from app.services.ai.anthropic_provider import AnthropicProvider
+    from app.services.ai.model_hub import DEFAULT_URL, ModelHubProvider
     from app.services.ai.openai_compat import OpenAICompatibleProvider
 
     if settings.demo or tier.provider_kind == "demo":
@@ -232,6 +235,8 @@ def make_provider(tier: ResolvedTier):
         return AnthropicProvider(tier.api_key or "", tier.base_url)
     if tier.provider_kind == ProviderKind.openai_compatible.value:
         return OpenAICompatibleProvider(tier.base_url or "", tier.api_key)
+    if tier.provider_kind == ProviderKind.model_hub.value:
+        return ModelHubProvider(tier.base_url or DEFAULT_URL, tier.api_key, priority=tier.priority)
     raise ProviderError("not_configured", f"unknown provider kind {tier.provider_kind}")
 
 
@@ -256,7 +261,8 @@ async def run_vision(
     target = resolved.tier(tier)
     if target is None:
         raise ProviderError("not_configured", f"no {tier.value} model is configured for {route}")
-    if spent >= limit:
+    # The limit is on money; the home's own GPU costs none.
+    if spent >= limit and target.provider_kind != ProviderKind.model_hub.value:
         raise ProviderError("spend_limit", f"monthly AI limit of ${limit:.2f} reached")
 
     if target.base_url:
@@ -267,6 +273,8 @@ async def run_vision(
 
     request.effort = request.effort or target.effort
     request.fallback = request.fallback or target.fallback
+    # Work that just arrived goes ahead of the overnight jobs.
+    target.priority = "bulk" if job_id is not None else "interactive"
     started = time.monotonic()
     result: VisionResult | None = None
     error: ProviderError | None = None

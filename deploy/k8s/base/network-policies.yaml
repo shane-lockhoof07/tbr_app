@@ -2,10 +2,11 @@
 # app needs. k3s enforces these with its built-in policy controller.
 #
 #   browser -> traefik -> frontend:8080 -> api:8000 -> the internet (443)
+#                                                  \-> model-hub:8080 (local GPU queue)
 #
 # The API is never reachable except from the frontend pod, and it can only
-# talk out to DNS and *public* addresses on 443 — not the cluster, not the
-# LAN, not a VPN range. That is the network half of the SSRF defence;
+# talk out to DNS, *public* addresses on 443 and model-hub's pods — not the
+# rest of the cluster, not the LAN, not a VPN range. That is the network half of the SSRF defence;
 # app/netguard.py is the application half.
 #
 # A LAN service the API must reach (a self-hosted Immich, a local model
@@ -93,3 +94,12 @@ spec:
               - 127.0.0.0/8
       ports:
         - { protocol: TCP, port: 443 }
+    # model-hub, the home GPU queue (a model_hub provider). Matches nothing
+    # where it isn't installed.
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: model-hub }
+          podSelector:
+            matchLabels: { app: model-hub }
+      ports:
+        - { protocol: TCP, port: 8080 }

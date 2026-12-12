@@ -111,9 +111,10 @@ spec:
                   optional: true
             # Private addresses the API may call (e.g. a LAN Immich or a local
             # model server). Everything private is refused unless listed here;
-            # the NetworkPolicy must allow it too.
+            # the NetworkPolicy must allow it too. model-hub (the home GPU
+            # queue) is allowed by default; keep it if an overlay replaces this.
             - name: OUTBOUND_ALLOW_HOSTS
-              value: ""
+              value: "api.model-hub.svc.cluster.local"
             - name: GOOGLE_BOOKS_API_KEY
               valueFrom:
                 secretKeyRef:

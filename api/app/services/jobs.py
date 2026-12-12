@@ -12,7 +12,9 @@ When a job may run:
   tier is configured to use.
 
 A claimed job holds a lease (`locked_until`). If the process dies mid-job the
-lease expires and the job is picked up again.
+lease expires and the job is picked up again. A job may outlast its lease (a
+local model can take most of an hour): the one worker claims nothing else
+until it is done.
 """
 
 from __future__ import annotations

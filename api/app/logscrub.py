@@ -12,6 +12,7 @@ import re
 
 PATTERNS = [
     re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"\bmh_[A-Za-z0-9_\-]{8,}"),  # model-hub app tokens
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/\-]{8,}=*"),
     re.compile(r"(?i)(x-api-key|api[_-]?key|authorization)(['\"]?\s*[:=]\s*['\"]?)[^\s'\",}&]{6,}"),
     # Our own stored ciphertexts are not secrets, but have no business in logs.

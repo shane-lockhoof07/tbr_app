@@ -73,6 +73,8 @@ async def refine_asset(asset_id: str, owner_id: uuid.UUID, *, job_id: int | None
     except extract.ExtractionUnavailable as exc:
         if exc.error_class == "spend_limit":
             raise jobs.RetryLater("monthly AI limit reached", timedelta(days=1)) from exc
+        if exc.error_class == "queue_busy":
+            raise jobs.RetryLater("local AI queue busy", timedelta(minutes=30)) from exc
         raise
 
     resolved = []

@@ -24,8 +24,9 @@ own library, who can share read-only with each other.
   both readings. Your confirmations and corrections are saved as labelled training data.
 - **Several people:** admin, member and viewer roles; per-user libraries and Immich
   connections; read-only library sharing; per-user monthly AI spend limits.
-- **Any model provider, set in the UI:** Anthropic, or anything with an OpenAI-compatible API
-  (OpenAI, OpenRouter, a local Ollama). Each AI task picks its fast and strong models, the
+- **Any model provider, set in the UI:** Anthropic, local models on the home GPU through
+  model-hub's queue, or anything with an OpenAI-compatible API (OpenAI, OpenRouter, a local
+  Ollama). Each AI task picks its fast and strong models, the
   refusal fallback and the overnight window.
 
 ![Reviewing an automatic book](docs/images/review.png)

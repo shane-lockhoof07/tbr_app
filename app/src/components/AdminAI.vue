@@ -38,7 +38,15 @@ const POLICIES = [
   { value: 'fast_only', label: 'Fast model only', help: 'Cheapest. No overnight re-check.' },
 ]
 const EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max']
-const SUGGESTED = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']
+const SUGGESTED = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'gemma4:26b', 'qwen3.5:35b']
+// What "Test connection" tries when no model is typed in.
+const TEST_MODELS = { anthropic: 'claude-haiku-5-5', model_hub: 'gemma4:26b' }
+const testDefault = (p) => TEST_MODELS[p.kind] ?? ''
+const KIND_HINTS = {
+  anthropic: { url: 'Base URL (optional)', key: 'API key' },
+  openai_compatible: { url: 'Base URL, e.g. http://ollama:11434/v1', key: 'API key (optional)' },
+  model_hub: { url: 'Base URL (blank: in-cluster model-hub)', key: 'App token (mh_…)' },
+}
 
 const ERRORS = {
   auth: 'key rejected',
@@ -50,6 +58,7 @@ const ERRORS = {
   blocked_url: 'address not allowed',
   key_unreadable: 'stored key cannot be decrypted (master key changed?)',
   server_error: 'provider error, try again',
+  queue_busy: 'model-hub is not taking work right now, try again',
 }
 const explain = (code) => ERRORS[code] ?? code
 
@@ -125,7 +134,7 @@ const removeProvider = (p) =>
 const test = (p) =>
   guard(async () => {
     testResult.value[p.id] = { pending: true }
-    testResult.value[p.id] = await api.testAiProvider(p.id, testModel.value[p.id] || 'claude-haiku-5-5')
+    testResult.value[p.id] = await api.testAiProvider(p.id, testModel.value[p.id] || testDefault(p))
   })
 
 const saveRoute = (route) =>
@@ -283,8 +292,8 @@ const card = 'rounded-xl p-5 border'
             <button :class="button" style="border-color: var(--edge)" :disabled="!keyEdits[p.id]" @click="replaceKey(p)">Replace key</button>
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2">
-            <input v-model="testModel[p.id]" list="models-fast" placeholder="claude-haiku-5-5" :class="field" class="flex-1 min-w-[160px]" style="border-color: var(--edge); color: var(--ink)" />
-            <button :class="button" style="border-color: var(--edge)" @click="test(p)">Test connection</button>
+            <input v-model="testModel[p.id]" list="models-fast" :placeholder="testDefault(p) || 'Model id'" :class="field" class="flex-1 min-w-[160px]" style="border-color: var(--edge); color: var(--ink)" />
+            <button :class="button" style="border-color: var(--edge)" :disabled="!testModel[p.id] && !testDefault(p)" @click="test(p)">Test connection</button>
             <span v-if="testResult[p.id]?.pending" class="text-sm" style="color: var(--ink-soft)">Testing…</span>
             <span v-else-if="testResult[p.id]" class="text-sm" :style="{ color: testResult[p.id].ok ? 'var(--ok-ink)' : 'var(--danger-ink)' }">
               {{ testResult[p.id].ok ? '✓ Works' : `✗ ${explain(testResult[p.id].error_class)}` }}
@@ -298,10 +307,15 @@ const card = 'rounded-xl p-5 border'
         <input v-model="draft.name" placeholder="Name, e.g. Claude or Home Ollama" :class="field" style="border-color: var(--edge); color: var(--ink)" />
         <select v-model="draft.kind" :class="field" style="border-color: var(--edge); color: var(--ink)">
           <option value="anthropic" style="color: #000">Anthropic (Claude)</option>
+          <option value="model_hub" style="color: #000">model-hub (home GPU queue)</option>
           <option value="openai_compatible" style="color: #000">OpenAI-compatible (Ollama, vLLM…)</option>
         </select>
-        <input v-model="draft.base_url" :placeholder="draft.kind === 'anthropic' ? 'Base URL (optional)' : 'Base URL, e.g. http://ollama:11434/v1'" :class="field" style="border-color: var(--edge); color: var(--ink)" />
-        <input v-model="draft.api_key" type="password" autocomplete="off" :placeholder="draft.kind === 'anthropic' ? 'API key' : 'API key (optional)'" :class="field" style="border-color: var(--edge); color: var(--ink)" />
+        <input v-model="draft.base_url" :placeholder="KIND_HINTS[draft.kind].url" :class="field" style="border-color: var(--edge); color: var(--ink)" />
+        <input v-model="draft.api_key" type="password" autocomplete="off" :placeholder="KIND_HINTS[draft.kind].key" :class="field" style="border-color: var(--edge); color: var(--ink)" />
+        <p v-if="draft.kind === 'model_hub'" class="sm:col-span-2 text-xs" style="color: var(--ink-soft)">
+          Make a token with <code>model-hub client-add tbr --role app</code>. Its models run one at a time on the home
+          GPU and don't count towards spend limits.
+        </p>
         <div class="sm:col-span-2">
           <button :class="button" style="background: var(--panel-strong); border-color: var(--edge)" :disabled="!draft.name">Add provider</button>
         </div>

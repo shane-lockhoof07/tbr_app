@@ -20,6 +20,7 @@ TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 
 class OpenAICompatibleProvider:
     kind = "openai_compatible"
+    timeout = TIMEOUT
 
     def __init__(
         self,
@@ -32,10 +33,21 @@ class OpenAICompatibleProvider:
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = http_client
 
-    async def _post(self, path: str, body: dict) -> dict:
-        client = self._http or httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False)
+    @staticmethod
+    def _status_class(status: int) -> str:
+        """The error class of an HTTP error status."""
+        if status in (401, 403):
+            return "auth"
+        if status == 404:
+            return "model_not_found"
+        return "server_error" if status >= 500 else f"http_{status}"
+
+    async def _send(self, method: str, path: str, body: dict | None = None) -> dict:
+        client = self._http or httpx.AsyncClient(timeout=self.timeout, follow_redirects=False)
         try:
-            response = await client.post(f"{self._base}{path}", json=body, headers=self._headers)
+            response = await client.request(
+                method, f"{self._base}{path}", json=body, headers=self._headers
+            )
         except httpx.TimeoutException as exc:
             raise ProviderError("timeout") from exc
         except httpx.HTTPError as exc:
@@ -43,20 +55,16 @@ class OpenAICompatibleProvider:
         finally:
             if self._http is None:
                 await client.aclose()
-        if response.status_code in (401, 403):
-            raise ProviderError("auth")
-        if response.status_code == 404:
-            raise ProviderError("model_not_found")
         if response.status_code >= 400:
-            raise ProviderError("server_error" if response.status_code >= 500 else f"http_{response.status_code}")
+            raise ProviderError(self._status_class(response.status_code))
         try:
             return response.json()
         except ValueError as exc:
             raise ProviderError("malformed_response") from exc
 
-    async def extract(self, model: str, request: VisionRequest) -> VisionResult:
+    def _body(self, model: str, request: VisionRequest) -> dict:
         data_url = f"data:{request.media_type};base64," + base64.b64encode(request.image).decode()
-        body = {
+        return {
             "model": model,
             "max_tokens": request.max_tokens,
             "messages": [
@@ -74,15 +82,18 @@ class OpenAICompatibleProvider:
                 "json_schema": {"name": request.tool_name, "schema": request.schema},
             },
         }
-        payload = await self._post("/chat/completions", body)
+
+    async def extract(self, model: str, request: VisionRequest) -> VisionResult:
+        payload = await self._send("POST", "/chat/completions", self._body(model, request))
         try:
             choice = payload["choices"][0]
+            # Checked first: a reply cut short is rarely valid JSON.
+            if choice.get("finish_reason") == "length":
+                raise ProviderError("truncated")
             content = choice["message"]["content"]
             data = json.loads(content) if isinstance(content, str) else content
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError) as exc:
             raise ProviderError("malformed_response") from exc
-        if choice.get("finish_reason") == "length":
-            raise ProviderError("truncated")
         usage = payload.get("usage") or {}
         return VisionResult(
             data=data if isinstance(data, dict) else {},
@@ -95,4 +106,4 @@ class OpenAICompatibleProvider:
 
     async def test(self, model: str) -> None:
         body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
-        await self._post("/chat/completions", body)
+        await self._send("POST", "/chat/completions", body)

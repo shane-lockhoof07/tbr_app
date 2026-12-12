@@ -90,3 +90,57 @@ async def test_env_connection_belongs_to_first_admin(session_factory, users, mon
     async with session_factory() as session:
         conns = await immich_connections.all_enabled(session)
     assert [(c.owner_id, c.trusted) for c in conns] == [(users["admin"].id, True)]
+
+
+async def test_busy_queue_leaves_the_screenshot_for_the_next_pass(
+    fake_network, session_factory, users, monkeypatch
+):
+    read = extract.extract_books
+    busy = True
+    calls = []
+
+    async def extract_books(image, **kw):
+        calls.append(1)
+        if busy:
+            raise extract.ExtractionUnavailable("queue busy", "queue_busy")
+        return await read(image, **kw)
+
+    async def find_albums(conn, client=None):
+        return [{"id": "album1", "albumName": "TBR"}]
+
+    async def list_album_assets(conn, album_id, client=None):
+        return [immich.Asset(id=i, original_file_name=f"{i}.png") for i in ("a1", "a2")]
+
+    async def all_enabled(session):
+        return [immich_connections.OwnedConnection(users["alice"].id, CONN, trusted=True)]
+
+    monkeypatch.setattr(extract, "extract_books", extract_books)
+    monkeypatch.setattr(immich, "find_albums", find_albums)
+    monkeypatch.setattr(immich, "list_album_assets", list_album_assets)
+    monkeypatch.setattr(immich_connections, "all_enabled", all_enabled)
+    monkeypatch.setattr(ingest, "SessionLocal", session_factory)
+
+    report = await ingest.sync_once()
+    # The second screenshot isn't tried: it would wait on the same queue.
+    assert (report.waiting, report.failed, len(calls)) == (1, 0, 1)
+    async with session_factory() as session:
+        assert (await session.get(ImmichAsset, "a1")).status == "waiting"
+
+    busy = False
+    report = await ingest.sync_once()
+    assert (report.waiting, report.failed, report.processed) == (0, 0, 2)
+    async with session_factory() as session:
+        record = await session.get(ImmichAsset, "a1")
+    assert (record.status, record.error) == ("done", None)
+
+
+async def test_restart_puts_interrupted_screenshots_back_in_line(session_factory, users, monkeypatch):
+    monkeypatch.setattr(ingest, "SessionLocal", session_factory)
+    async with session_factory() as session:
+        for status in ("processing", "done", "failed"):
+            session.add(ImmichAsset(asset_id=status, owner_id=users["alice"].id, album_id="a", status=status))
+        await session.commit()
+    assert await ingest.recover_interrupted() == 1
+    async with session_factory() as session:
+        known = await ingest._known_asset_ids(session, ["processing", "done", "failed"])
+    assert known == {"done", "failed"}

@@ -61,7 +61,7 @@ patches:
               - name: api
                 env:   # merged by name into the base's entries
                   - { name: IMMICH_BASE_URL, value: "http://192.168.1.20:2283" }
-                  - { name: OUTBOUND_ALLOW_HOSTS, value: "192.168.1.20" }
+                  - { name: OUTBOUND_ALLOW_HOSTS, value: "192.168.1.20,api.model-hub.svc.cluster.local" }
   - target: { kind: NetworkPolicy, name: api }
     patch: |-
       - op: add
@@ -71,7 +71,12 @@ patches:
           ports: [ { protocol: TCP, port: 2283 } ]
 ```
 
-A local model server (Ollama on another machine) works the same way: add its host to
+**model-hub** (the home GPU queue) works with the base as-is: the namespace label, the API's
+egress rule and `OUTBOUND_ALLOW_HOSTS` are already set. If your overlay replaces
+`OUTBOUND_ALLOW_HOSTS`, as above, keep `api.model-hub.svc.cluster.local` in it. Then add the
+provider in the UI ([docs/ai-routing.md](../docs/ai-routing.md#local-models-through-model-hub)).
+
+Any other local model server (Ollama on another machine) works like Immich: add its host to
 `OUTBOUND_ALLOW_HOSTS` and give it an egress rule for its port.
 
 `deploy/k8s-update.sh` renders with `--load-restrictor=LoadRestrictionsNone`, because the

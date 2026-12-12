@@ -17,8 +17,9 @@ from PIL import Image, UnidentifiedImageError
 MAX_BYTES = 30 * 1024 * 1024  # refuse to even try past this
 MAX_PIXELS = 50_000_000  # decompression-bomb ceiling (~7000 x 7000)
 MAX_EDGE = 1568  # what vision models resize to anyway
-# Pass the original through untouched when it is already small enough.
-PASSTHROUGH_BYTES = 3 * 1024 * 1024
+# Pass the original through untouched when it is already small enough. As
+# base64 in a JSON body it must stay under model-hub's 4 MiB request limit.
+PASSTHROUGH_BYTES = 2_500_000
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "HEIF", "MPO"}
 
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS

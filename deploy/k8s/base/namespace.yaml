@@ -5,6 +5,9 @@ metadata:
   labels:
     # Set explicitly so NetworkPolicies elsewhere can select this namespace.
     kubernetes.io/metadata.name: tbr-app
+    # model-hub (the home GPU queue) only accepts traffic from labelled
+    # namespaces. Harmless where model-hub isn't installed.
+    model-hub.client: "true"
     # Pod Security "restricted": no root, no privilege escalation, no extra
     # capabilities, no host access. Every pod this app runs meets it.
     pod-security.kubernetes.io/enforce: restricted

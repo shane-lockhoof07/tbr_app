@@ -5,7 +5,7 @@ The loop, per asset:
     download -> extract (context, then books) -> resolve metadata -> add
 
 Every asset id is recorded in `immich_assets` before work begins, so an asset is
-never processed twice — that is what makes the album safe to leave untouched. A crash mid-asset leaves it `processing`; the next pass retries
+never processed twice — that is what makes the album safe to leave untouched. A crash mid-asset leaves it `processing`; the next start retries
 it, which is the right call for a transient network failure and harmless for a
 genuine one, since the duplicate check runs on every add.
 
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -40,6 +40,9 @@ log = logging.getLogger("tbr.ingest")
 LOW_CONFIDENCE = 0.75
 # Below this, the metadata lookup did not really find the book.
 WEAK_MATCH = 0.6
+# Status of a screenshot the local AI queue had no time for. Not a failure:
+# the next pass takes it again.
+WAITING = "waiting"
 
 
 @dataclass
@@ -53,6 +56,7 @@ class SyncReport:
     duplicates: int = 0
     no_books: int = 0
     failed: int = 0
+    waiting: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -64,16 +68,19 @@ class SyncReport:
             "duplicates": self.duplicates,
             "no_books": self.no_books,
             "failed": self.failed,
+            "waiting": self.waiting,
             "errors": self.errors[:10],
         }
 
 
 async def _known_asset_ids(session: AsyncSession, ids: list[str]) -> set[str]:
-    """Which of these have been seen before, in any state."""
+    """Which of these have been seen before, in any state but waiting."""
     if not ids:
         return set()
     rows = await session.execute(
-        select(ImmichAsset.asset_id).where(ImmichAsset.asset_id.in_(ids))
+        select(ImmichAsset.asset_id).where(
+            ImmichAsset.asset_id.in_(ids), ImmichAsset.status != WAITING
+        )
     )
     return set(rows.scalars().all())
 
@@ -256,14 +263,15 @@ async def process_asset(
         return record.status, added, duplicates
 
     except (immich.ImmichUnavailable, extract.ExtractionUnavailable) as exc:
+        status = WAITING if getattr(exc, "error_class", None) == "queue_busy" else "failed"
         await session.rollback()
         record = await session.get(ImmichAsset, asset.id)
         if record is not None:
-            record.status = "failed"
+            record.status = status
             record.error = str(exc)[:500]
             await session.commit()
-        log.warning("asset %s failed: %s", asset.id, exc)
-        return "failed", 0, 0
+        log.warning("asset %s %s: %s", asset.id, status, exc)
+        return status, 0, 0
 
 
 async def _sync_connection(
@@ -321,6 +329,10 @@ async def _sync_connection(
                     status, added, dupes = await process_asset(
                         session, owned.owner_id, asset, album_id, conn, client=client
                     )
+                    if status == WAITING:
+                        # The rest would wait on the same queue. Next pass.
+                        report.waiting += 1
+                        return
                     report.processed += 1
                     report.books_added += added
                     report.duplicates += dupes
@@ -352,6 +364,19 @@ async def sync_once(
     return report
 
 
+async def recover_interrupted() -> int:
+    """Put screenshots a restart cut off mid-read back in line.
+
+    Only at startup, before the first pass: nothing can be reading them then.
+    """
+    async with SessionLocal() as session:
+        result = await session.execute(
+            update(ImmichAsset).where(ImmichAsset.status == "processing").values(status=WAITING)
+        )
+        await session.commit()
+    return result.rowcount or 0
+
+
 async def poll_forever() -> None:
     """Background loop, started with the app.
 
@@ -360,6 +385,11 @@ async def poll_forever() -> None:
     """
     interval = max(15, settings.immich_poll_interval)
     log.info("ingest: polling every %ss", interval)
+    try:
+        if recovered := await recover_interrupted():
+            log.info("ingest: retrying %s interrupted screenshot(s)", recovered)
+    except Exception:
+        log.exception("ingest: could not recover interrupted screenshots, continuing")
     while True:
         try:
             report = await sync_once()
