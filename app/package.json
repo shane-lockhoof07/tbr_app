@@ -20,7 +20,7 @@
     "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
     "autoprefixer": "^10.5.0",
     "pinia": "^3.0.4",
-    "postcss": "^8.5.14",
+    "postcss": "^8.5.35",
     "tailwindcss": "^4.2.4",
     "vue": "^3.5.32",
     "vue-router": "^4.6.4",
