@@ -9,7 +9,7 @@ deploy/
 ├── k8s/base/          the app: namespace, volume, network policies, api, frontend, ingress
 ├── k8s/demo/          a separate, self-contained public demo (no secrets, resets nightly)
 ├── k8s/SECRETS.md     the one secret to create by hand
-└── k8s-update.sh      build, push to a local registry, apply, roll out
+└── k8s-update.sh      apply the manifests and run a released version (nothing is built)
 ```
 
 ## First deploy
@@ -19,7 +19,8 @@ deploy/
    `tbr.example.com`.
 3. On the node, from this repo:
    ```bash
-   deploy/k8s-update.sh --overlay ../my-config/tbr/overlay
+   git checkout v1.0.0
+   deploy/k8s-update.sh --version v1.0.0 --overlay ../my-config/tbr/overlay
    ```
 4. Create the first admin:
    ```bash
@@ -29,7 +30,27 @@ deploy/
 5. Set the volume's reclaim policy to `Retain` (the command is in
    `k8s/base/api-pvc.yaml`), so deleting the claim can never delete the database.
 
-After that, `deploy/k8s-update.sh --overlay …` is the whole redeploy.
+After that, `deploy/k8s-update.sh --overlay …` applies changes to the manifests or your
+overlay and keeps the version that runs.
+
+## Update
+
+With [app-updater](https://github.com/shane-lockhoof07/updater) in the cluster, use the button
+in **Administration › Updates**. It needs Secret `tbr-updater` with `TBR_UPDATER_URL` and
+`TBR_UPDATER_TOKEN`, and in your overlay a NetworkPolicy that lets the `api` pod reach it. List
+the Deployments `api` and `frontend`, and the CronJob `db-backup` both under `cronjobs` and as
+`backup_cronjob`.
+
+By hand:
+
+```bash
+kubectl -n tbr-app create job --from=cronjob/db-backup before-update   # wait for it
+git fetch --tags && git checkout v1.1.0
+deploy/k8s-update.sh --version v1.1.0 --overlay ../my-config/tbr/overlay
+```
+
+Set `TBR_UPDATE_COMMAND` on the API to your own command (`{version}` is filled in) and the
+Updates tab shows it when a release can't be installed with the button.
 
 ## Your overlay
 
@@ -84,13 +105,15 @@ overlay lives outside this repo.
 
 ## Backups
 
-The database is one SQLite file. Take a consistent copy while the app runs:
+The database is one SQLite file. CronJob `db-backup` copies it to the `tbr-backups` volume every
+night at 03:15 UTC and keeps 14 copies, plus the 5 newest made before updates. Bind that volume
+to another disk in your overlay. For a copy now:
 
 ```bash
-kubectl exec deployment/api -n tbr-app -- python -c \
-  "import sqlite3; s=sqlite3.connect('/data/tbr.db'); d=sqlite3.connect('/tmp/b.db'); s.backup(d); d.close()"
-kubectl cp tbr-app/$(kubectl get pod -n tbr-app -l app=api -o jsonpath='{.items[0].metadata.name}'):/tmp/b.db ./tbr-$(date +%F).db
+kubectl -n tbr-app create job --from=cronjob/db-backup backup-now
 ```
+
+To go back to a copy, see the top of `k8s/base/db-backup.yaml`.
 
 Also keep the `tbr_master_keys` value from the secret. Without it, saved API keys must be
 re-entered; books are unaffected.

@@ -64,7 +64,7 @@ needed.
 cp .env.example .env
 echo "TBR_DEMO=true" >> .env
 echo "COOKIE_SECURE=false" >> .env   # plain http on localhost
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open <http://localhost:8090/tbr/>. The sign-in page lists the demo accounts.
@@ -73,13 +73,39 @@ Open <http://localhost:8090/tbr/>. The sign-in page lists the demo accounts.
 
 1. `cp .env.example .env`. Set `TBR_MASTER_KEYS` (the command is in the file) and, on
    localhost only, `COOKIE_SECURE=false`.
-2. `docker compose up -d --build`
+2. `docker compose up -d` (add `--build` to run this checkout instead of a release)
 3. Create the first admin:
    `docker compose exec api python -m app.cli create-admin --username you --display-name "You"`
 4. Sign in. Add an AI provider under **Administration › AI** and connect Immich under
    **Account**.
 
 To deploy on Kubernetes, see [deploy/README.md](deploy/README.md).
+
+## Update
+
+Each [release](https://github.com/shane-lockhoof07/tbr_app/releases) comes as two images for
+PCs and ARM boards, `tbr-api` and `tbr-frontend`, always used at the same version.
+
+**Administration › Updates** shows the version that runs. With an
+[app-updater](https://github.com/shane-lockhoof07/updater) set up (Kubernetes), it also shows
+whether there is a newer one, with a button to install it: it copies the database first and
+puts the old version back if the new one isn't healthy. The button needs `TBR_UPDATER_URL` and
+`TBR_UPDATER_TOKEN` (Secret `tbr-updater`).
+
+By hand, back up first, then:
+
+- **Docker Compose:** `git pull`, set `TBR_VERSION` in `.env`, `docker compose up -d`.
+- **Kubernetes:** see [deploy/README.md](deploy/README.md#update).
+
+The version before also runs on a database the new one has changed, so you can go back one
+release.
+
+**Back up** with Compose, while the app runs (and keep your `.env`, it holds the master key):
+
+```bash
+docker compose exec api ./docker-entrypoint.sh snapshot /tmp
+docker compose cp api:/tmp/tbr-$(date -u +%F).db .
+```
 
 ## Development
 
@@ -94,7 +120,7 @@ pytest                      # ~200 tests, no network or keys needed
 cd app && npm ci && npm run dev
 ```
 
-`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d` runs the API with
+`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build` runs the API with
 the source mounted and `--reload`.
 
 The test suite includes:

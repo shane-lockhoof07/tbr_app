@@ -53,6 +53,7 @@ ACCOUNTS = [
 
 # Requests refused in the demo, as (method, path prefix).
 BLOCKED = [
+    ("POST", "/api/admin/update"),
     ("POST", "/api/admin/users"),
     ("PATCH", "/api/admin/users"),
     ("POST", "/api/admin/ai/providers"),

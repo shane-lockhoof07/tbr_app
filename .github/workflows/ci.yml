@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: ["**"] # tags: release.yml calls this workflow
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -37,6 +39,15 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API, use it, and start it again on its own database
+        run: |
+          docker build --target runtime -t tbr-api:ci api
+          bash .github/older-version.sh tbr-api=tbr-api:ci -- tbr-api=tbr-api:ci
 
   manifests:
     runs-on: ubuntu-latest

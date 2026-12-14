@@ -220,6 +220,13 @@ export const api = {
     return request(`/admin/audit${toQuery({ before, limit })}`)
   },
 
+  updateStatus() {
+    return request('/admin/update')
+  },
+  startUpdate(to) {
+    return request('/admin/update', { method: 'POST', body: JSON.stringify({ to }) })
+  },
+
   // --- Admin: AI ---
   aiProviders() {
     return request('/admin/ai/providers')

@@ -22,6 +22,9 @@ COPY alembic ./alembic
 COPY seed ./seed
 COPY scripts ./scripts
 
+ARG VERSION=dev
+ENV APP_VERSION=${VERSION}
+
 # Runs as an unprivileged user. /data is the only writable path it needs; in
 # Kubernetes it is a volume and the root filesystem can be read-only.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin tbr \

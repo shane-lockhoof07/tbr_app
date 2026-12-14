@@ -1,0 +1,8 @@
+{
+  "images": [
+    { "name": "tbr-api", "context": "api", "target": "runtime", "check": ["version"] },
+    { "name": "tbr-frontend", "context": "app", "check": ["printenv", "APP_VERSION"] }
+  ],
+  "manual_steps": ["deploy/k8s/base", "deploy/k8s/secrets.example.yaml"],
+  "schema": ["api/alembic/versions"]
+}

@@ -11,3 +11,4 @@ resources:
   - api-deployment.yaml
   - frontend-deployment.yaml
   - ingress.yaml
+  - db-backup.yaml

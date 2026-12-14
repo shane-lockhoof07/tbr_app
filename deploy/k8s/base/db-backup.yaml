@@ -1,0 +1,73 @@
+# Nightly copy of the database to the tbr-backups volume; the newest 14 stay.
+# A Job made from this with BACKUP_TAG=pre-v1.2.0 writes
+# tbr-pre-v1.2.0-<time>.db instead (the newest 5 stay), so a copy made before
+# an update never replaces a nightly one.
+#
+# Going back to a copy: scale deployment/api to 0, put the file in place of
+# tbr.db on the tbr-data volume, delete tbr.db-wal and tbr.db-shm there, scale
+# back to 1.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tbr-backups
+  namespace: tbr-app
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+  namespace: tbr-app
+spec:
+  schedule: "15 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app: db-backup }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: snapshot
+              image: ghcr.io/shane-lockhoof07/tbr-api:latest
+              args: ["snapshot", "/backup"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              env:
+                - { name: DATABASE_URL, value: "sqlite+aiosqlite:////data/tbr.db" }
+              volumeMounts:
+                # Not read-only: reading a database the app has open needs
+                # SQLite's shared files beside it.
+                - { name: data, mountPath: /data }
+                - { name: backup, mountPath: /backup }
+                - { name: tmp, mountPath: /tmp }
+              resources:
+                requests: { memory: 64Mi, cpu: 10m }
+                limits: { memory: 256Mi, cpu: 500m }
+          volumes:
+            - name: data
+              persistentVolumeClaim: { claimName: tbr-data }
+            - name: backup
+              persistentVolumeClaim: { claimName: tbr-backups }
+            - name: tmp
+              emptyDir: { sizeLimit: 64Mi }

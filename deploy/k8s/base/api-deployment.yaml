@@ -47,7 +47,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: localhost:32000/tbr-api:latest
+          image: ghcr.io/shane-lockhoof07/tbr-api:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8000
@@ -56,6 +56,10 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          # TBR_UPDATER_URL and TBR_UPDATER_TOKEN, for the Update button
+          # (github.com/shane-lockhoof07/updater). Optional.
+          envFrom:
+            - secretRef: { name: tbr-updater, optional: true }
           env:
             - name: DATABASE_URL
               value: "sqlite+aiosqlite:////data/tbr.db"

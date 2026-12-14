@@ -43,7 +43,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: api
-          image: localhost:32000/tbr-api:demo
+          image: ghcr.io/shane-lockhoof07/tbr-api:latest
           ports: [{ containerPort: 8000 }]
           env:
             - { name: TBR_DEMO, value: "true" }
@@ -95,7 +95,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: frontend
-          image: localhost:32000/tbr-frontend:demo
+          image: ghcr.io/shane-lockhoof07/tbr-frontend:latest
           ports: [{ containerPort: 8080 }]
           securityContext:
             allowPrivilegeEscalation: false

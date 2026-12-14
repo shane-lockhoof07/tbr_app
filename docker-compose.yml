@@ -1,6 +1,7 @@
 # TBR app stack.
 #
-#   docker compose up -d --build
+#   docker compose up -d          the published images; add --build to build
+#                                 this checkout instead
 #   docker compose exec api python -m seed.seed --count 400
 #
 # The API applies its own migrations on start. Its SQLite database lives in
@@ -8,8 +9,10 @@
 
 services:
   api:
+    image: ghcr.io/shane-lockhoof07/tbr-api:${TBR_VERSION:-latest}
     build:
       context: ./api
+      target: runtime
     container_name: tbr-api
     environment:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8090}
@@ -40,6 +43,7 @@ services:
     restart: unless-stopped
 
   web:
+    image: ghcr.io/shane-lockhoof07/tbr-frontend:${TBR_VERSION:-latest}
     build:
       context: ./app
       args:
