@@ -38,7 +38,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: localhost:32000/tbr-frontend:latest
+          image: ghcr.io/shane-lockhoof07/tbr-frontend:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8080

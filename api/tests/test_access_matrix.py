@@ -37,6 +37,8 @@ POLICY = {
     ("PATCH", "/api/admin/users/{user_id}"): "admin",
     ("POST", "/api/admin/users/{user_id}/password"): "admin",
     ("GET", "/api/admin/audit"): "admin",
+    ("GET", "/api/admin/update"): "admin",
+    ("POST", "/api/admin/update"): "admin",
     ("GET", "/api/admin/ai/providers"): "admin",
     ("POST", "/api/admin/ai/providers"): "admin",
     ("PATCH", "/api/admin/ai/providers/{provider_id}"): "admin",

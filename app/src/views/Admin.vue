@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AdminAI from '../components/AdminAI.vue'
+import UpdatePanel from '../components/UpdatePanel.vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 
@@ -82,7 +83,7 @@ const button = 'px-3 py-1.5 rounded-lg text-sm font-medium border disabled:opaci
         </div>
         <div class="flex rounded-lg p-1" style="background: rgba(0, 0, 0, 0.28)">
           <button
-            v-for="t in [['users', 'Users'], ['ai', 'AI'], ['audit', 'Audit log']]"
+            v-for="t in [['users', 'Users'], ['ai', 'AI'], ['audit', 'Audit log'], ['update', 'Updates']]"
             :key="t[0]"
             class="px-3 py-1 rounded-md text-sm font-medium"
             :style="{ background: tab === t[0] ? 'var(--panel-strong)' : 'transparent' }"
@@ -142,6 +143,8 @@ const button = 'px-3 py-1.5 rounded-lg text-sm font-medium border disabled:opaci
       </template>
 
       <AdminAI v-else-if="tab === 'ai'" />
+
+      <UpdatePanel v-else-if="tab === 'update'" />
 
       <template v-else>
         <div class="rounded-xl border overflow-x-auto" style="background: var(--panel); border-color: var(--edge)">

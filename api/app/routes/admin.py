@@ -4,6 +4,7 @@ Admins manage accounts; they do not get to read anyone's books through here.
 Nothing on this router returns book data.
 """
 
+import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import audit
 from app.auth import passwords, sessions
 from app.auth.deps import require_admin
+from app.config import settings
 from app.db import get_session
 from app.models.user import AuditEvent, Role, User
 from app.schemas_auth import (
@@ -24,6 +26,7 @@ from app.schemas_auth import (
     UserOut,
     UserUpdate,
 )
+from app.updates import UpdateError, Updates
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -248,6 +251,43 @@ async def reset_password(
         target_type="user", target_id=user.id,
     )
     await session.commit()
+
+
+def updates() -> Updates:
+    # The demo never talks to an updater.
+    url, token = ("", "") if settings.demo else (settings.tbr_updater_url, settings.tbr_updater_token)
+    return Updates(
+        settings.app_version, "shane-lockhoof07/tbr_app", url, token, settings.tbr_update_command
+    )
+
+
+@router.get("/update")
+async def update_status(admin: User = Depends(require_admin)):
+    """This version, the newest one, and how an update is going."""
+    return await asyncio.to_thread(updates().view)
+
+
+class UpdateTo(BaseModel):
+    to: str = Field(max_length=32)  # the version the person saw
+
+
+@router.post("/update", status_code=status.HTTP_202_ACCEPTED)
+async def start_update(
+    body: UpdateTo,
+    request: Request,
+    admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    try:
+        await asyncio.to_thread(updates().start, body.to)
+    except UpdateError as exc:
+        raise HTTPException(exc.status, detail=exc.message) from exc
+    audit.record(
+        session, "app.update_started", request=request, actor_id=admin.id,
+        target_type="version", target_id=body.to,
+    )
+    await session.commit()
+    return {"to": body.to}
 
 
 @router.get("/audit", response_model=AuditPage)

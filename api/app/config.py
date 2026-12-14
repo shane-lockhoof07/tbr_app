@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     anthropic_model: str = ""
     google_books_api_key: str = ""
 
+    # --- Versions and updates (app/updates.py) ---
+    app_version: str = "dev"  # set when the image is built
+    tbr_updater_url: str = ""
+    tbr_updater_token: str = ""
+    # How this install is updated by hand; {version} is filled in.
+    tbr_update_command: str = ""
+
     @property
     def immich_album_names(self) -> list[str]:
         return [n.strip() for n in self.immich_album_name.split(",") if n.strip()]

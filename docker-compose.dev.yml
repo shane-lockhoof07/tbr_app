@@ -1,6 +1,6 @@
 # Development overrides. Use with:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 #
 # Mounts the API source into the container so edits (and newly generated Alembic
 # migrations) land on the host and take effect without a rebuild. The web
