@@ -1,6 +1,6 @@
 # Pinned by digest (multi-arch index). Bump deliberately.
 ARG NODE_IMAGE=node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+ARG NGINX_IMAGE=nginx:1.30-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
 
 # ---- build the Vue app ----
 FROM ${NODE_IMAGE} AS build
@@ -17,9 +17,15 @@ RUN npm run build -- --base=${BASE_PATH}
 
 # ---- serve it: nginx as a non-root user on an unprivileged port ----
 FROM ${NGINX_IMAGE}
+# The official image starts as root and writes under /run and /var/cache. This
+# one is uid 101 with a read-only root: the pid and temp files go to /tmp.
+RUN sed -i -e '/^user /d' -e 's|^pid .*|pid /tmp/nginx.pid;|' \
+    -e 's|^http {|http {\n    client_body_temp_path /tmp/client_temp;\n    proxy_temp_path /tmp/proxy_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;|' \
+    /etc/nginx/nginx.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY security-headers.conf /etc/nginx/security-headers.conf
 ARG VERSION=dev
 ENV APP_VERSION=${VERSION}
 EXPOSE 8080
+USER 101
