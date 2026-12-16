@@ -17,6 +17,8 @@ RUN npm run build -- --base=${BASE_PATH}
 
 # ---- serve it: nginx as a non-root user on an unprivileged port ----
 FROM ${NGINX_IMAGE}
+# Security fixes released after the pinned base image.
+RUN apk upgrade --no-cache
 # The official image starts as root and writes under /run and /var/cache. This
 # one is uid 101 with a read-only root: the pid and temp files go to /tmp.
 RUN sed -i -e '/^user /d' -e 's|^pid .*|pid /tmp/nginx.pid;|' \

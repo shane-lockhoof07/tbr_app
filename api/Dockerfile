@@ -10,6 +10,12 @@ RUN pip install --require-hashes --prefix=/install -r /tmp/requirements.lock
 
 # ---- runtime ----
 FROM ${PYTHON_IMAGE} AS runtime
+# Security fixes released after the pinned base image: Debian packages, and
+# pip (hash-pinned, like every other Python package).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && echo "pip==26.2 --hash=sha256:931c303696af6fa3417112103b1cad26890e5a07eccb5b99783700e33f2b8aad" > /tmp/pip.lock \
+    && pip install --no-cache-dir --require-hashes -r /tmp/pip.lock && rm /tmp/pip.lock
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
