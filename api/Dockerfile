@@ -8,14 +8,19 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY requirements.lock /tmp/
 RUN pip install --require-hashes --prefix=/install -r /tmp/requirements.lock
 
+# The one-off migrate target's extra packages (built only with --target migrate).
+FROM deps AS deps-migrate
+COPY requirements-migrate.lock /tmp/
+RUN pip install --require-hashes --prefix=/install-migrate -r /tmp/requirements-migrate.lock
+
 # ---- runtime ----
 FROM ${PYTHON_IMAGE} AS runtime
-# Security fixes released after the pinned base image: Debian packages, and
-# pip (hash-pinned, like every other Python package).
+# Security fixes released after the pinned base image: Debian packages. No
+# pip: the packages come from the deps stage, and pip (with the spare copy in
+# ensurepip) only brought old bundled libraries that scanners flag.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
-    && echo "pip==26.2 --hash=sha256:931c303696af6fa3417112103b1cad26890e5a07eccb5b99783700e33f2b8aad" > /tmp/pip.lock \
-    && pip install --no-cache-dir --require-hashes -r /tmp/pip.lock && rm /tmp/pip.lock
+    && python -m pip uninstall -y -q pip && rm -rf /usr/local/lib/python3*/ensurepip
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
@@ -50,10 +55,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-pro
 # ---- one-off: Postgres -> SQLite (scripts/pg_to_sqlite.py) ----
 # Build with --target migrate; the default build never includes it.
 FROM runtime AS migrate
-USER root
-COPY requirements-migrate.lock /tmp/
-RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements-migrate.lock
-USER 10001
+COPY --from=deps-migrate /install-migrate /usr/local
 ENTRYPOINT []
 CMD ["python", "-m", "scripts.pg_to_sqlite", "--help"]
 
