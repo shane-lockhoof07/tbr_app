@@ -1,6 +1,6 @@
 # Base images are pinned by digest (multi-arch index), so a rebuild gets the
 # same bytes on the PC (amd64) and the Pi (arm64). Bump deliberately.
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:83a3d520b9b3bb2e3e81f8fec33f263e4f51c64f08673e16aba0830a2d4a5a4b
 
 # ---- dependencies: installed from a hash-locked file, nothing else ----
 FROM ${PYTHON_IMAGE} AS deps
