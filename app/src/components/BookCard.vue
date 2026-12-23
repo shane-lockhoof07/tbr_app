@@ -1,5 +1,6 @@
 <script setup>
 import BookActions from './BookActions.vue'
+import { liftedBookId } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import BookCover from './BookCover.vue'
 
@@ -51,6 +52,8 @@ const emit = defineEmits(['select', 'toggle-read', 'toggle-listened', 'remove'])
     <div class="shelf-plank">
       <div
         class="book-cover book-standing aspect-[2/3] transition-transform duration-200 group-hover:-translate-y-1.5"
+        :class="{ 'is-lifted': liftedBookId === book.id }"
+        :data-cover-id="book.id"
       >
         <BookCover :book="book" />
         <span

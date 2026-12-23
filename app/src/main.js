@@ -13,3 +13,10 @@ app.use(pinia)
 app.use(router)
 installUnauthorizedHandler(router)
 app.mount('#app')
+
+// Covers used to be cached as opaque (no-cors) responses. They are requested
+// with CORS now and cached under a new name; the old entries would only take
+// up quota, so drop them.
+if (typeof caches !== 'undefined') {
+  caches.delete('book-covers').catch(() => {})
+}

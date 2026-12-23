@@ -9,6 +9,13 @@
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
+    <!-- Covers come from Open Library, which redirects to archive.org: warm
+         both connections before the first shelf renders. No crossorigin
+         attribute would mean a separate, unused connection pool; the covers
+         are CORS requests without credentials, so these match them. -->
+    <link rel="preconnect" href="https://covers.openlibrary.org" crossorigin />
+    <link rel="preconnect" href="https://archive.org" crossorigin />
+
     <!-- iOS ignores the web manifest for home-screen installs and reads these
          instead: without them, adding to the home screen gives a screenshot
          thumbnail for an icon and opens in Safari with full browser chrome. -->
