@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
 import api from '../services/api'
+import { GROUPINGS } from '../utils/shelves'
 import { useAuthStore } from './auth'
 
 const PREFS_KEY = 'tbr_prefs'
@@ -25,14 +26,14 @@ function savePrefs(prefs) {
   }
 }
 
+const isQueued = (book) => book.queue_position !== null && book.queue_position !== undefined
+
 export const useBooksStore = defineStore('books', () => {
   const prefs = loadPrefs()
   const auth = useAuthStore()
 
   // State
   const books = ref([])
-  const seriesGroups = ref([])
-  const standalone = ref([])
   const counts = ref({ unread: 0, read: 0, needs_review: 0, total: 0 })
 
   // 'tbr' = want to read, 'library' = already read. The app is organized around
@@ -41,7 +42,12 @@ export const useBooksStore = defineStore('books', () => {
   const shelf = ref(prefs.shelf ?? 'tbr')
   const sortKey = ref(prefs.sortKey ?? 'date_added_desc')
   const viewMode = ref(prefs.viewMode ?? 'grid')
-  const groupBySeries = ref(prefs.groupBySeries ?? false)
+  // How the shelves are labelled. groupBySeries is what this used to be saved
+  // as, before shelves were arranged by genre.
+  const savedGrouping = prefs.grouping ?? (prefs.groupBySeries ? 'series' : 'genre')
+  const grouping = ref(
+    GROUPINGS.some((g) => g.value === savedGrouping) ? savedGrouping : 'genre'
+  )
   // Collapsed by default on narrow screens: an expanded 14rem rail leaves too
   // little room for the shelves on a phone. A stored preference still wins.
   const sidebarOpen = ref(
@@ -60,17 +66,44 @@ export const useBooksStore = defineStore('books', () => {
   // The server owns filtering and sorting, so this is just what it returned.
   const filteredBooks = computed(() => books.value)
   const isEmpty = computed(() => loaded.value && books.value.length === 0)
+
+  // The reading shelf. Only the whole To Be Read shelf is split this way: a
+  // search or a filter shows its matches together, wherever they stand.
+  const hasReadingShelf = computed(
+    () => shelf.value === 'tbr' && !searchQuery.value.trim() && !needsReviewOnly.value
+  )
+  const reading = computed(() =>
+    hasReadingShelf.value
+      ? books.value
+          .filter((b) => b.reading_since)
+          .sort((a, b) => a.reading_since.localeCompare(b.reading_since))
+      : []
+  )
+  const upNext = computed(() =>
+    hasReadingShelf.value
+      ? books.value
+          .filter((b) => !b.reading_since && isQueued(b))
+          .sort((a, b) => a.queue_position - b.queue_position)
+      : []
+  )
+  // Everything else: a book stands in one place at a time.
+  const shelved = computed(() =>
+    hasReadingShelf.value
+      ? books.value.filter((b) => !b.reading_since && !isQueued(b))
+      : books.value
+  )
+
   const hasAnyBooks = computed(() => counts.value.total > 0)
   const shelfCount = computed(() =>
     shelf.value === 'library' ? counts.value.read : counts.value.unread
   )
 
-  watch([shelf, sortKey, viewMode, groupBySeries, sidebarOpen], () => {
+  watch([shelf, sortKey, viewMode, grouping, sidebarOpen], () => {
     savePrefs({
       shelf: shelf.value,
       sortKey: sortKey.value,
       viewMode: viewMode.value,
-      groupBySeries: groupBySeries.value,
+      grouping: grouping.value,
       sidebarOpen: sidebarOpen.value,
     })
   })
@@ -90,7 +123,6 @@ export const useBooksStore = defineStore('books', () => {
       const data = await api.listBooks({
         filter: shelf.value === 'library' ? 'read' : 'unread',
         sort: sortKey.value,
-        groupBySeries: groupBySeries.value,
         needsReview: needsReviewOnly.value ? true : undefined,
         q: searchQuery.value.trim() || undefined,
         owner: auth.libraryId || undefined,
@@ -100,24 +132,12 @@ export const useBooksStore = defineStore('books', () => {
 
       counts.value = data.counts
 
-      if (groupBySeries.value) {
-        seriesGroups.value = data.series
-        standalone.value = data.standalone
-        // Keep a flat list too, so grid/list rendering and lookups work the
-        // same regardless of grouping.
-        books.value = [...data.series.flatMap((s) => s.books), ...data.standalone]
-      } else {
-        seriesGroups.value = []
-        standalone.value = []
-        books.value = data.books
-      }
+      books.value = data.books
       loaded.value = true
     } catch (e) {
       if (thisRequest !== requestId) return
       error.value = e.message
       books.value = []
-      seriesGroups.value = []
-      standalone.value = []
     } finally {
       // Only the newest request controls the spinner, or a stale response
       // would clear it while a newer fetch is still in flight.
@@ -140,7 +160,7 @@ export const useBooksStore = defineStore('books', () => {
     patchLocal(id, updated)
     // Marking a book read moves it between shelves, so the current view and the
     // badge counts both change. Notes and other in-place edits do not.
-    if ('is_read' in updates || 'needs_review' in updates) {
+    if ('is_read' in updates || 'is_listened' in updates || 'needs_review' in updates) {
       await fetchBooks()
     }
     return updated
@@ -149,11 +169,32 @@ export const useBooksStore = defineStore('books', () => {
   async function deleteBook(id) {
     await api.deleteBook(id)
     books.value = books.value.filter((b) => b.id !== id)
-    for (const group of seriesGroups.value) {
-      group.books = group.books.filter((b) => b.id !== id)
-    }
-    standalone.value = standalone.value.filter((b) => b.id !== id)
     await fetchBooks()
+  }
+
+  /** Start a book, line it up next, or put it back: 'reading', 'next', 'shelf'. */
+  async function placeBook(id, place) {
+    const updated = await api.placeBook(id, place)
+    patchLocal(id, updated)
+    return updated
+  }
+
+  /** Move a book one place earlier (-1) or later (1) in Up next. */
+  async function moveInQueue(id, delta) {
+    const order = upNext.value.map((b) => b.id)
+    const from = order.indexOf(id)
+    const to = from + delta
+    if (from === -1 || to < 0 || to >= order.length) return
+    order.splice(to, 0, ...order.splice(from, 1))
+    // Shown straight away, so a book can be moved several places in quick
+    // clicks; a failure puts back whatever the server has.
+    order.forEach((bookId, i) => patchLocal(bookId, { queue_position: i }))
+    try {
+      await api.reorderQueue(order)
+    } catch (e) {
+      await fetchBooks()
+      throw e
+    }
   }
 
   async function markReviewed(id) {
@@ -163,15 +204,10 @@ export const useBooksStore = defineStore('books', () => {
     return updated
   }
 
-  /** Merge a server response into whichever local lists hold that book. */
+  /** Merge a server response into the local list, if it holds that book. */
   function patchLocal(id, updated) {
-    const apply = (list) => {
-      const i = list.findIndex((b) => b.id === id)
-      if (i !== -1) list[i] = { ...list[i], ...updated }
-    }
-    apply(books.value)
-    apply(standalone.value)
-    for (const group of seriesGroups.value) apply(group.books)
+    const i = books.value.findIndex((b) => b.id === id)
+    if (i !== -1) books.value[i] = { ...books.value[i], ...updated }
   }
 
   // Setters refetch, since the server decides what the new view contains.
@@ -196,9 +232,9 @@ export const useBooksStore = defineStore('books', () => {
     viewMode.value = value
   }
 
-  function toggleGroupBySeries() {
-    groupBySeries.value = !groupBySeries.value
-    return fetchBooks()
+  function setGrouping(value) {
+    // Arranged in the browser, so no refetch.
+    grouping.value = value
   }
 
   function setNeedsReviewOnly(value) {
@@ -216,8 +252,6 @@ export const useBooksStore = defineStore('books', () => {
   function reset() {
     requestId++
     books.value = []
-    seriesGroups.value = []
-    standalone.value = []
     counts.value = { unread: 0, read: 0, needs_review: 0, total: 0 }
     loaded.value = false
     error.value = null
@@ -228,14 +262,12 @@ export const useBooksStore = defineStore('books', () => {
   return {
     // State
     books,
-    seriesGroups,
-    standalone,
     counts,
     shelf,
     sidebarOpen,
     sortKey,
     viewMode,
-    groupBySeries,
+    grouping,
     needsReviewOnly,
     searchQuery,
     loading,
@@ -243,6 +275,10 @@ export const useBooksStore = defineStore('books', () => {
     loaded,
     // Computed
     filteredBooks,
+    hasReadingShelf,
+    reading,
+    upNext,
+    shelved,
     isEmpty,
     hasAnyBooks,
     shelfCount,
@@ -251,12 +287,14 @@ export const useBooksStore = defineStore('books', () => {
     addBook,
     updateBook,
     deleteBook,
+    placeBook,
+    moveInQueue,
     markReviewed,
     setShelf,
     toggleSidebar,
     setSortKey,
     setViewMode,
-    toggleGroupBySeries,
+    setGrouping,
     setNeedsReviewOnly,
     setSearchQuery,
     reset,

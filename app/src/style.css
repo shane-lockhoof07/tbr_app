@@ -8,26 +8,26 @@
 @source '../index.html';
 
 :root {
-  /* The bookcase. The interior is the shaded back panel books stand against;
-     shelf boards and frame timbers are lighter, catching more light. */
-  --case-back: #3a2415;
-  --case-back-deep: #26170c;
-  --shelf-wood: #8a5a2b;
-  --shelf-wood-light: #b8813f;
-  --shelf-wood-dark: #5c3818;
-  --frame: #6b4423;
-  --frame-light: #96662f;
+  /* Honey oak. The grain is a tiling photo-like texture, tinted per surface:
+     bare for the bookcase, shaded inside it, stained dark for the sidebar and
+     the pages that hold text. The flat colours show until it loads. */
+  --oak-h: url('./assets/oak-h.jpg');
+  --oak-v: url('./assets/oak-v.jpg');
+  --oak: #b98044;
+  --oak-dark: #4a2c12;
+  --case-back-deep: #3a210d;
 
-  /* Text sits on dark wood, so the palette inverts: light ink, warm muted. */
-  --ink: #f4e4cd;
-  --ink-soft: #c9ad87;
+  --font-display: 'Newsreader Variable', Georgia, 'Times New Roman', serif;
+
+  /* Text mostly sits on dark wood, so the palette is light ink, warm muted.
+     .case-cornice and .open-book, which are pale, turn it round. */
+  --ink: #fbeed6;
+  --ink-soft: #dcc19a;
 
   /* Surfaces that lift off the back panel (search field, buttons, cards). */
   --panel: rgba(255, 240, 214, 0.1);
   --panel-strong: rgba(255, 240, 214, 0.18);
   --edge: rgba(255, 225, 190, 0.2);
-
-  --shelf-board: 26px;
 
   /* Semantic accents, so components shared between the dark bookcase and the
      cream dialog page render legibly on both. Overridden by .open-book. */
@@ -98,111 +98,126 @@ body {
    Bookcase surfaces
    ------------------------------------------------------------------------- */
 
-/* The back panel of the case: vertical plank seams over a warm dark ground,
-   with a soft pool of light so the centre reads as recessed rather than flat. */
-.case-interior {
-  background-color: var(--case-back);
-  background-image:
-    radial-gradient(
-      ellipse 120% 85% at 50% 30%,
-      rgba(255, 200, 140, 0.11) 0%,
-      transparent 62%
-    ),
-    repeating-linear-gradient(
-      to right,
-      rgba(0, 0, 0, 0.3) 0 2px,
-      rgba(255, 220, 170, 0.05) 2px 4px,
-      transparent 4px 98px,
-      rgba(0, 0, 0, 0.17) 98px 99px,
-      transparent 99px 176px
-    ),
-    repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0.07) 0 1px,
-      transparent 1px 5px
-    ),
-    linear-gradient(to bottom, var(--case-back) 0%, var(--case-back-deep) 100%);
-}
-
-/* Vertical timber: the case's side stiles, and the divider beside the sidebar. */
+/* Dark-stained oak: behind text, lists, forms and the sidebar. */
+.case-interior,
 .case-frame {
-  background-color: #4a2e18;
-  background-image:
-    linear-gradient(
-      to right,
-      rgba(0, 0, 0, 0.25) 0%,
-      rgba(255, 220, 170, 0.05) 30%,
-      rgba(0, 0, 0, 0.1) 70%,
-      rgba(0, 0, 0, 0.5) 100%
-    ),
-    repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0.1) 0 2px,
-      transparent 2px 9px,
-      rgba(255, 220, 170, 0.055) 9px 10px,
-      transparent 10px 24px
-    );
+  background-color: var(--oak-dark);
+  background-image: linear-gradient(rgba(62, 34, 12, 0.86), rgba(62, 34, 12, 0.86)), var(--oak-v);
 }
 
-/* The rail above the shelves — the case's cornice. */
+.case-frame {
+  position: relative;
+  z-index: 1;
+  box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.55);
+}
+
+/* The rail above the shelves — the case's cornice. Pale, so the ink darkens. */
 .case-cornice {
-  background-color: var(--frame);
+  --ink: #2a1607;
+  --ink-soft: #4d2f14;
+  --panel: #f8e8cb;
+  --panel-strong: #fff6e4;
+  --edge: #8a5c2c;
+  position: relative;
+  z-index: 1;
+  background-color: #d8ae74;
   background-image:
-    linear-gradient(
-      to bottom,
-      var(--frame-light) 0%,
-      var(--frame) 42%,
-      rgba(0, 0, 0, 0.38) 100%
-    ),
-    repeating-linear-gradient(
-      to right,
-      rgba(0, 0, 0, 0.1) 0 1px,
-      transparent 1px 11px,
-      rgba(255, 220, 170, 0.05) 11px 12px,
-      transparent 12px 27px
-    );
-  box-shadow: 0 5px 12px -3px rgba(0, 0, 0, 0.6);
+    linear-gradient(to bottom, rgba(246, 216, 166, 0.55), rgba(246, 216, 166, 0.35)),
+    var(--oak-h);
+  box-shadow: 0 6px 12px -4px rgba(0, 0, 0, 0.5);
+}
+
+.add-button {
+  background: #3a200c;
+  color: #fff3dc;
+}
+
+.add-button:hover {
+  background: #53300f;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Brass: nameplates, and the buttons and markers that matter most. */
+.brass-plate {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  max-width: calc(100% - 12px);
+  padding: 4px 24px 3px;
+  position: relative;
+  border-radius: 2px;
+  background: linear-gradient(#f0d797, #d3ae5e 55%, #c39b4a);
+  color: #2b1d05;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 21px;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(80, 50, 0, 0.35);
+}
+
+/* The two screws. */
+.brass-plate::before,
+.brass-plate::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #7a5a1e;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.brass-plate::before {
+  left: 9px;
+}
+
+.brass-plate::after {
+  right: 9px;
+}
+
+.brass-button {
+  background: linear-gradient(#f0d797, #cda654);
+  border-color: #a9853c;
+  color: #2b1d05;
+}
+
+.brass-button:hover {
+  background: linear-gradient(#f7e2ab, #d8b364);
 }
 
 /* ---------------------------------------------------------------------------
    Books
    ------------------------------------------------------------------------- */
 
-/* A book, rather than a flat rectangle: a darker spine down the left edge, a
-   thin page-block on the right, and a shadow to lift it off the shelf. */
+/* A book, rather than a flat rectangle: the crease where the cover hinges, and
+   a shadow to lift it off the shelf. */
 .book-cover {
   position: relative;
-  border-radius: 2px 5px 5px 2px;
+  border-radius: 2px 4px 4px 2px;
   overflow: hidden;
   background: #6b4a2c;
 }
 
-/* Spine: a dark gradient with a highlight where the cover creases open. */
+/* The crease where the cover hinges open. */
 .book-cover::before {
   content: '';
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 9%;
-  min-width: 5px;
+  inset: 0;
   background: linear-gradient(
     to right,
-    rgba(0, 0, 0, 0.5) 0%,
-    rgba(0, 0, 0, 0.26) 42%,
-    rgba(255, 255, 255, 0.14) 72%,
-    rgba(0, 0, 0, 0.18) 100%
+    rgba(0, 0, 0, 0.28) 0,
+    rgba(255, 255, 255, 0.18) 3%,
+    rgba(0, 0, 0, 0.16) 5%,
+    transparent 8%
   );
-  z-index: 2;
-  pointer-events: none;
-}
-
-/* Page block along the fore edge. */
-.book-cover::after {
-  content: '';
-  position: absolute;
-  inset: 2% 0 2% auto;
-  width: 3px;
-  background: repeating-linear-gradient(to right, #fdf6e8 0 1px, #cbb695 1px 2px);
-  border-radius: 0 3px 3px 0;
   z-index: 2;
   pointer-events: none;
 }
@@ -265,9 +280,9 @@ body {
    shadow at the base where it meets the board. */
 .book-standing {
   box-shadow:
-    0 2px 3px rgba(0, 0, 0, 0.5),
-    0 8px 16px -6px rgba(0, 0, 0, 0.55),
-    0 5px 4px -3px rgba(0, 0, 0, 0.65);
+    0 1px 2px rgba(0, 0, 0, 0.55),
+    0 12px 16px -7px rgba(0, 0, 0, 0.65),
+    9px 3px 14px -6px rgba(0, 0, 0, 0.4);
 }
 
 /* ---------------------------------------------------------------------------
@@ -278,107 +293,134 @@ body {
   overflow-x: hidden;
 }
 
-/* One row of books standing on a shelf. Books align to the bottom so their
-   bases rest on the board regardless of cover height; the board is drawn as a
-   ::after so it spans the row edge to edge without affecting the grid. */
-.shelf-row {
+/* The front of the case: the timber between and around the bays. */
+.oak-frame {
+  background-color: var(--oak);
+  background-image: var(--oak-v);
+}
+
+/* One bay: books stand in the recess, on a board, above a labelled rail. */
+.oak-bay {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.oak-recess {
   position: relative;
-  display: grid;
-  align-items: end;
-  padding-bottom: var(--shelf-board);
-}
-
-/* The board: a lit top surface above a darker front edge, so the shelf reads as
-   a plank seen slightly from above rather than a painted stripe. */
-.shelf-row::after {
-  content: '';
-  position: absolute;
-  left: -22px;
-  right: -22px;
-  bottom: 0;
-  height: var(--shelf-board);
-  background: linear-gradient(
-    to bottom,
-    #c68d45 0%,
-    var(--shelf-wood-light) 16%,
-    var(--shelf-wood) 40%,
-    var(--shelf-wood-dark) 68%,
-    #3d240e 100%
-  );
-  border-radius: 1px 1px 3px 3px;
+  /* The board's thickness (BOARD in BookGrid.vue): books stand on top of it. */
+  padding-bottom: 14px;
+  background-color: #7a4f27;
+  background-image:
+    linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.5) 0,
+      transparent 46px,
+      transparent calc(100% - 66px),
+      rgba(0, 0, 0, 0.35) 100%
+    ),
+    linear-gradient(rgba(74, 40, 12, 0.5), rgba(74, 40, 12, 0.5)),
+    var(--oak-v);
   box-shadow:
-    0 6px 12px -2px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 230, 190, 0.45),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
-  z-index: 0;
+    inset 14px 0 16px -10px rgba(0, 0, 0, 0.6),
+    inset -14px 0 16px -10px rgba(0, 0, 0, 0.6);
 }
 
-/* Grain, confined to the plank's lit top face. */
-.shelf-row::before {
+/* The board, seen slightly from above: a lit edge, then its front face. */
+.oak-recess::after {
   content: '';
   position: absolute;
-  left: -22px;
-  right: -22px;
-  bottom: 0;
-  height: var(--shelf-board);
-  background-image: repeating-linear-gradient(
-    to right,
-    rgba(60, 33, 8, 0.24) 0 1px,
-    transparent 1px 9px,
-    rgba(255, 235, 200, 0.13) 9px 10px,
-    transparent 10px 23px
-  );
-  -webkit-mask-image: linear-gradient(to bottom, #000 0 55%, transparent 55%);
-  mask-image: linear-gradient(to bottom, #000 0 55%, transparent 55%);
-  border-radius: 1px;
+  inset: auto 0 0 0;
+  height: 14px;
+  background: linear-gradient(#f4d3a0 0, #f4d3a0 2px, #d29d5e 3px, #a8713a 100%);
+}
+
+.oak-rail {
+  flex-shrink: 0;
+  /* RAIL in BookGrid.vue. */
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--oak);
+  background-image:
+    linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.3) 0,
+      transparent 5px,
+      transparent calc(100% - 8px),
+      rgba(0, 0, 0, 0.28) 100%
+    ),
+    var(--oak-h);
+}
+
+.rail-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #2a1607;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.rail-button:hover:not(:disabled) {
+  background: rgba(255, 240, 210, 0.45);
+}
+
+.rail-button:disabled {
+  opacity: 0.35;
+}
+
+/* Up next, when it holds more than fits. It covers the board as well, so the
+   books' shadows fall on it instead of being cut off at their feet. */
+.queue-track {
+  position: relative;
+  z-index: 2;
+  margin-bottom: -14px;
+  padding-bottom: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.queue-track::-webkit-scrollbar {
+  display: none;
+}
+
+/* Where a book could stand. */
+.empty-slot {
+  position: relative;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: balance;
+  color: #fbeed6;
+  border: 2px dashed #d9b37c;
+  border-radius: 3px;
+}
+
+/* The bookmark in a book being read. */
+.reading-ribbon {
+  position: absolute;
+  z-index: 5;
+  top: -6px;
+  right: 9px;
+  width: 12px;
+  height: 46px;
+  background: linear-gradient(to right, #8f1520, #c22534 40%, #a01a27);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 7px), 0 100%);
   pointer-events: none;
 }
 
-/* Books sit above the board. */
+/* Books stand in front of the board. */
 .shelf-book {
   position: relative;
   z-index: 2;
-}
-
-/* Series-grouped view: the same shelf look. The board is drawn per card rather
-   than per row because a series may not fill its last row, and a
-   container-level board would either stop mid-row or run under empty cells.
-   Adjacent segments overhang half the column gap so they meet without a seam.
-
-   The flat grid (BookGrid) draws one plank per row instead, since it already
-   controls its own row height for virtualization and always fills its rows. */
-.shelf-plank {
-  position: relative;
-  padding-bottom: 14px;
-}
-
-/* Inset the cover within its cell so the book is smaller and the padding around
-   it grows, matching the flat grid's proportions. */
-.shelf-grid .shelf-plank .book-cover {
-  width: 78%;
-  margin-inline: auto;
-}
-
-.shelf-grid .shelf-plank::after {
-  content: '';
-  position: absolute;
-  left: -10px;
-  right: -10px;
-  bottom: 0;
-  height: 14px;
-  background: linear-gradient(
-    to bottom,
-    #c68d45 0%,
-    var(--shelf-wood-light) 16%,
-    var(--shelf-wood) 40%,
-    var(--shelf-wood-dark) 68%,
-    #3d240e 100%
-  );
-  box-shadow:
-    0 4px 9px -2px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 230, 190, 0.4);
-  z-index: 0;
 }
 
 /* ---------------------------------------------------------------------------
@@ -419,27 +461,12 @@ body {
   animation-delay: calc(var(--row-delay, 0ms) + var(--i, 0) * 70ms);
 }
 
-/* The captions above follow the same stagger, a touch softer. */
-@keyframes caption-arrive {
-  from { opacity: 0; transform: translateX(-10px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-.caption-arrive {
-  opacity: 0;
-}
-
-.row-visible .caption-arrive {
-  animation: caption-arrive 420ms ease-out both;
-  animation-delay: calc(var(--row-delay, 0ms) + var(--i, 0) * 70ms + 80ms);
-}
 
 /* A row the reader has already scrolled past renders settled. Must come after
    the .row-visible rules above: both are single-class selectors, so source
    order is what decides, and scrolling back over a shelf should not replay its
    entrance. */
-.row-settled .book-arrive,
-.row-settled .caption-arrive {
+.row-settled .book-arrive {
   animation: none !important;
   opacity: 1;
   transform: none;
@@ -639,9 +666,7 @@ body {
 /* Anyone who asks for less motion gets the result without the movement. */
 @media (prefers-reduced-motion: reduce) {
   .book-arrive,
-  .caption-arrive,
   .row-visible .book-arrive,
-  .row-visible .caption-arrive,
   .book-opening,
   .book-closing,
   .backdrop-fade,

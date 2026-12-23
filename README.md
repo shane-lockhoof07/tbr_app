@@ -12,8 +12,10 @@ own library, who can share read-only with each other.
 
 ## What it does
 
-- **Shelves:** To Be Read and My Library, with search, sorting, series grouping, ratings and
-  read/listened tracking. Covers and metadata come from Open Library.
+- **Shelves:** To Be Read and My Library, arranged by genre or series, with search, sorting,
+  ratings and read/listened tracking. Covers and metadata come from Open Library.
+- **Reading now and Up next:** the top shelf holds the books you are reading and the ones you
+  plan to read after them, in your order.
 - **Screenshots become books:** the app watches an album in your [Immich](https://immich.app)
   photo library. Each new screenshot goes to a vision model, which lists the books in it.
 - **Fast now, better overnight:** a fast model adds books immediately. Overnight, a strong
@@ -118,6 +120,7 @@ pytest                      # ~200 tests, no network or keys needed
 
 # Frontend, with hot reload (proxies /api to the API on :8091)
 cd app && npm ci && npm run dev
+npm test                    # shelf layout and title tests
 ```
 
 `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build` runs the API with

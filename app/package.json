@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test \"src/utils/__tests__/*.test.mjs\""
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^8.1.0",
@@ -17,6 +18,7 @@
     "@capacitor/ios": "^8.7.1",
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/share": "^8.0.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
     "autoprefixer": "^10.5.0",
     "pinia": "^3.0.4",

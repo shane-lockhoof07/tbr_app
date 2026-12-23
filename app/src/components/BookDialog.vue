@@ -9,8 +9,10 @@ import api from '../services/api'
 import { coverRect, liftedBookId } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import { useAuthStore } from '../stores/auth'
+import { useBooksStore } from '../stores/books'
 
 const auth = useAuthStore()
+const store = useBooksStore()
 
 const props = defineProps({
   bookId: { type: String, default: null },
@@ -438,10 +440,25 @@ async function setRating(value) {
   }
 }
 
-async function toggleFlag(updates) {
+// See BookActions for the names.
+async function onAction(name, value) {
+  if (name === 'remove') return remove()
+  const { id, is_read, is_listened } = book.value
   saving.value = true
+  error.value = null
   try {
-    book.value = { ...book.value, ...(await api.updateBook(book.value.id, updates)) }
+    if (name === 'move') {
+      await store.moveInQueue(id, value)
+      return
+    }
+    const updated =
+      name === 'place'
+        ? await api.placeBook(id, value)
+        : await api.updateBook(
+            id,
+            name === 'toggle-read' ? { is_read: !is_read } : { is_listened: !is_listened }
+          )
+    book.value = { ...book.value, ...updated }
     emit('changed')
   } catch (e) {
     error.value = e.message
@@ -562,7 +579,7 @@ function formatDate(value) {
                   <p v-if="book.series_name" class="mt-2 text-sm">
                     <span
                       class="px-2 py-1 rounded"
-                      style="background: rgba(129, 140, 248, 0.22); color: #c7d2fe"
+                      style="background: rgba(169, 120, 40, 0.2); color: var(--ink)"
                     >
                       {{ book.series_name
                       }}<template v-if="book.series_position">
@@ -605,9 +622,7 @@ function formatDate(value) {
                     <BookActions
                       :book="book"
                       :busy="saving"
-                      @toggle-read="toggleFlag({ is_read: !book.is_read })"
-                      @toggle-listened="toggleFlag({ is_listened: !book.is_listened })"
-                      @remove="remove"
+                      @action="onAction"
                     />
                   </div>
                 </template>
@@ -727,6 +742,9 @@ function formatDate(value) {
             >
               <div class="text-xs space-y-0.5" style="color: var(--ink-soft)">
                 <p>Added {{ formatDate(book.date_added) }}</p>
+                <p v-if="book.reading_since">
+                  Started {{ formatDate(book.reading_since) }}
+                </p>
                 <p v-if="book.date_read">Read {{ formatDate(book.date_read) }}</p>
                 <p v-if="book.date_listened">
                   Listened {{ formatDate(book.date_listened) }}

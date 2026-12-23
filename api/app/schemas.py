@@ -26,6 +26,14 @@ class Sort(str, Enum):
     rating_asc = "rating_asc"
 
 
+class Place(str, Enum):
+    """Where an unfinished book stands: being read, up next, or on its shelf."""
+
+    reading = "reading"
+    next = "next"
+    shelf = "shelf"
+
+
 class BookBase(BaseModel):
     title: str = Field(min_length=1)
     authors: list[str] = Field(default_factory=list)
@@ -97,6 +105,8 @@ class BookOut(BookBase):
     date_added: datetime
     date_read: datetime | None
     date_listened: datetime | None
+    reading_since: datetime | None = None
+    queue_position: int | None = None
     source: str
     needs_review: bool
     reviewed_at: datetime | None
@@ -135,8 +145,18 @@ class BookSummary(BaseModel):
     date_added: datetime
     date_read: datetime | None
     date_listened: datetime | None
+    reading_since: datetime | None
+    queue_position: int | None
     source: str
     needs_review: bool
+
+
+class PlaceUpdate(BaseModel):
+    place: Place
+
+
+class QueueOrder(BaseModel):
+    ids: list[uuid.UUID] = Field(max_length=1000)
 
 
 class Counts(BaseModel):

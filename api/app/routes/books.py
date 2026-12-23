@@ -22,6 +22,9 @@ from app.schemas import (
     Counts,
     GroupedBookList,
     Filter,
+    Place,
+    PlaceUpdate,
+    QueueOrder,
     SeriesGroup,
     Sort,
 )
@@ -293,6 +296,11 @@ async def update_book(
         elif not updates["is_listened"]:
             updates["date_listened"] = None
 
+    # A finished book leaves the reading shelf.
+    if updates.get("is_read") or updates.get("is_listened"):
+        updates["reading_since"] = None
+        updates["queue_position"] = None
+
     before = labels.value(book.title, book.authors)
     for key, value in updates.items():
         setattr(book, key, value)
@@ -302,6 +310,68 @@ async def update_book(
     if "title" in updates or "authors" in updates:
         await labels.on_edit(session, book, user.id, before)
 
+    await session.commit()
+    await session.refresh(book)
+    return book
+
+
+async def _queue(session: AsyncSession, owner_id: uuid.UUID) -> list[Book]:
+    """The owner's Up next books, in order."""
+    stmt = (
+        select(Book)
+        .where(Book.owner_id == owner_id, Book.queue_position.is_not(None), FINISHED == 0)
+        .order_by(Book.queue_position, Book.id)
+    )
+    return list((await session.execute(stmt)).scalars())
+
+
+@router.put("/queue", status_code=204)
+async def reorder_queue(
+    payload: QueueOrder,
+    user: User = Depends(require_owner_role),
+    session: AsyncSession = Depends(get_session),
+):
+    """Put Up next in the given order.
+
+    Forgiving about a list that is slightly out of date, since another device
+    may have started or queued a book meanwhile: ids no longer in the queue are
+    ignored, and queued books the list leaves out keep their order at the end.
+    """
+    rank = {book_id: i for i, book_id in enumerate(payload.ids)}
+    queue = await _queue(session, user.id)
+    queue.sort(key=lambda b: rank.get(b.id, len(rank)))  # stable
+    for position, book in enumerate(queue):
+        book.queue_position = position
+    await session.commit()
+
+
+@router.put("/{book_id}/place", response_model=BookOut)
+async def place_book(
+    book_id: uuid.UUID,
+    payload: PlaceUpdate,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Start reading a book, line it up next, or put it back on its shelf.
+
+    Separate from PATCH because this says nothing about the book's details, so
+    it must not lock them against the overnight pass.
+    """
+    book = await access.writable_book(session, user, book_id)
+    if payload.place is not Place.shelf and (book.is_read or book.is_listened):
+        raise HTTPException(status_code=409, detail="You have already finished this book")
+
+    if payload.place is Place.reading:
+        book.reading_since = book.reading_since or datetime.now(timezone.utc)
+        book.queue_position = None
+    elif payload.place is Place.next:
+        if book.queue_position is None:
+            queue = await _queue(session, user.id)
+            book.queue_position = queue[-1].queue_position + 1 if queue else 0
+        book.reading_since = None
+    else:
+        book.reading_since = None
+        book.queue_position = None
     await session.commit()
     await session.refresh(book)
     return book
