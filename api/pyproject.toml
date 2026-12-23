@@ -19,6 +19,7 @@ dependencies = [
     # IANA time zones for the overnight window; slim images have none.
     "tzdata>=2024.1",
     "pillow>=11.0",
+    "pillow-heif>=0.20",
 ]
 
 [project.optional-dependencies]

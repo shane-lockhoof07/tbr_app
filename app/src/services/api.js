@@ -156,6 +156,19 @@ export const api = {
     return `${BASE}/immich/assets/${assetId}/thumbnail?size=${size}`
   },
 
+  /**
+   * Read a photo and add the books in it. Answers when it has been read, which
+   * can take minutes if a local model has to wake up.
+   * @returns {Promise<{status: 'added'|'duplicate'|'waiting', books, already_owned}>}
+   */
+  uploadPhoto(file) {
+    return request('/uploads', {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    })
+  },
+
   /** Search the metadata provider for books to add. */
   searchBooks(q, { limit = 20 } = {}) {
     return request(`/search${toQuery({ q, limit })}`)

@@ -333,9 +333,9 @@ function clearSearch() {
               </template>
             </p>
             <p v-else class="mb-6 text-sm" style="color: var(--ink-soft)">
-              Search for a book to get started. Screenshots shared to your
-              <span class="font-medium">TBR Inbox</span> album in Immich will be added
-              here automatically.
+              Search for a book, or add a photo of a cover, a shelf or a list.
+              If you connect Immich, screenshots in your
+              <span class="font-medium">TBR Inbox</span> album are added automatically.
             </p>
             <button
               v-if="auth.canEdit"
@@ -343,7 +343,7 @@ function clearSearch() {
               style="background: var(--panel-strong); border-color: var(--edge); color: var(--ink)"
               @click="router.push('/search')"
             >
-              Search for a book
+              Add a book
             </button>
           </div>
         </div>

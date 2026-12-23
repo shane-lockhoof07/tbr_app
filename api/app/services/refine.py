@@ -20,6 +20,7 @@ A book counts as locked once a person has confirmed or edited it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import timedelta
@@ -31,7 +32,7 @@ from app.db import SessionLocal
 from app.models.ai import Tier
 from app.models.book import Book, ImmichAsset
 from app.models.work import Job
-from app.services import extract, extractions, immich, immich_connections, jobs, metadata
+from app.services import extract, extractions, immich, immich_connections, jobs, metadata, uploads
 from app.text import normalize
 
 log = logging.getLogger("tbr.refine")
@@ -58,15 +59,23 @@ def _misread(a: str | None, b: str | None) -> bool:
     return SequenceMatcher(None, normalize(a or ""), normalize(b or "")).ratio() >= MISREAD_SIMILARITY
 
 
-async def refine_asset(asset_id: str, owner_id: uuid.UUID, *, job_id: int | None = None) -> dict:
-    # --- network: image, strong model, catalogue ---
+async def _source_image(asset_id: str, owner_id: uuid.UUID) -> tuple[bytes, str]:
+    """The image to read again, and the `source` for books found in it."""
     async with sessionmaker() as session:
-        owned = await immich_connections.for_owner(session, owner_id)
+        uploaded = uploads.is_upload(await session.get(ImmichAsset, asset_id))
+        owned = None if uploaded else await immich_connections.for_owner(session, owner_id)
         await session.commit()
+    if uploaded:
+        return await asyncio.to_thread(uploads.load, asset_id), uploads.SOURCE
     if owned is None:
         raise RuntimeError("the owner's Immich is not connected")
     await immich_connections.check_outbound(owned)
-    image = await immich.download_asset(owned.conn, asset_id)
+    return await immich.download_asset(owned.conn, asset_id), "immich"
+
+
+async def refine_asset(asset_id: str, owner_id: uuid.UUID, *, job_id: int | None = None) -> dict:
+    # --- network: image, strong model, catalogue ---
+    image, source = await _source_image(asset_id, owner_id)
 
     try:
         result = await extract.extract_books(image, user_id=owner_id, tier=Tier.strong, job_id=job_id)
@@ -158,14 +167,14 @@ async def refine_asset(asset_id: str, owner_id: uuid.UUID, *, job_id: int | None
             book = await add_candidate(
                 session, owner_id, candidate, match, score, asset_id,
                 extraction_id=saved.id, candidate_index=index,
-                reason_override="found_on_refine",
+                reason_override="found_on_refine", source=source,
             )
             if book is not None:
                 stats["added"] += 1
 
         # 4. In the fast reading only. Never deleted.
         for book in unmatched_books:
-            if book.locked_at is None and book.source == "immich":
+            if book.locked_at is None and book.source == source:
                 book.needs_review, book.review_reason = True, "refine_missed"
                 stats["flagged_missing"] += 1
 

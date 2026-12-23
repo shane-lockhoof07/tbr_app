@@ -68,6 +68,8 @@ BLOCKED = [
     ("POST", "/api/shares"),
     ("DELETE", "/api/shares"),
     ("POST", "/api/immich/sync"),
+    # Visitors share one account: a photo would be shown to the next one.
+    ("POST", "/api/uploads"),
     ("PUT", "/api/admin/jobs/schedule"),
 ]
 

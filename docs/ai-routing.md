@@ -70,7 +70,7 @@ answers once it has run. model-hub's `docs/INTEGRATION.md` is the contract.
 | Priority | `interactive` for a screenshot that just arrived, `bulk` for the overnight pass. |
 | Effort | Becomes `reasoning_effort`: `low` turns thinking off, `medium`/`high` pass through, `xhigh`/`max` are `high`. Unless thinking is off, `max_tokens` is raised to 16k, because thinking counts against it. |
 | Job | Each call shows on model-hub's dashboard as kind `read_books`. |
-| Waiting | A new screenshot waits up to 5 minutes, an overnight reading up to 50. If the wait runs out or model-hub is away, the reading is `queue_busy`, not failed: the screenshot is marked *waiting* and the next Immich poll takes it again, and an overnight job retries in 30 minutes without using one of its 3 attempts. A request that hasn't started is withdrawn when the app stops waiting. |
+| Waiting | A new screenshot waits up to 5 minutes, an overnight reading up to 50. If the wait runs out or model-hub is away, the reading is `queue_busy`, not failed: the screenshot or uploaded photo is marked *waiting* and the next poll takes it again (with `INGEST_ENABLED=false` nothing polls, so an upload fails with "try again" instead), and an overnight job retries in 30 minutes without using one of its 3 attempts. A request that hasn't started is withdrawn when the app stops waiting. |
 
 Local calls cost nothing, so monthly limits don't apply to them. Their tokens are still
 recorded.
@@ -85,7 +85,7 @@ Two deploy-time settings must allow it, by design not from the UI:
 
 ## Fast, then refine
 
-1. A screenshot arrives. The fast tier reads it, and the books are added straight away and
+1. A screenshot arrives, from Immich or uploaded in the app. The fast tier reads it, and the books are added straight away and
    flagged for review if the match is weak or the confidence is low.
 2. A job is queued with a deadline of 48 hours by default. The worker runs it **inside the
    overnight window** (default 01:00–06:00, time zone set in the UI), or as soon as the

@@ -217,10 +217,10 @@ const addMissing = () =>
     <!-- Kept out of the DOM until asked for, so a dialog full of books does not
          fetch a full-size image per book. -->
     <div v-if="showImage && thumbnailUrl" class="border-t" style="border-color: var(--edge)">
-      <!-- The screenshot may be gone: deleted from Immich, or from a book that
+      <!-- The screenshot may be gone: deleted from Immich, lost with a restore, or from a book that
            predates the asset record. A message beats a broken image icon. -->
       <p v-if="imageFailed" class="px-4 py-3 text-xs" style="color: var(--ink-soft)">
-        That screenshot is no longer in Immich.
+        That image is no longer available.
       </p>
       <img
         v-else

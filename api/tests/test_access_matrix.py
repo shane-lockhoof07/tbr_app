@@ -70,6 +70,7 @@ POLICY = {
     ("GET", "/api/search"): "owner_role",
     ("GET", "/api/immich/status"): "owner_role",
     ("POST", "/api/immich/sync"): "owner_role",
+    ("POST", "/api/uploads"): "owner_role",
     ("GET", "/api/immich/assets/{asset_id}/extraction"): "asset",
     ("GET", "/api/immich/assets/{asset_id}/thumbnail"): "asset",
 }

@@ -1,5 +1,8 @@
 """Ingestion: watch the Immich albums, extract books, add them.
 
+Photos uploaded in the app (services/uploads.py) go through the same steps,
+minus the download.
+
 The loop, per asset:
 
     download -> extract (context, then books) -> resolve metadata -> add
@@ -19,6 +22,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -30,7 +35,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models.book import Book, ImmichAsset
 from app.models.ai import Policy, Tier
-from app.services import extract, extractions, immich, immich_connections, jobs, metadata, refine
+from app.services import extract, extractions, immich, immich_connections, jobs, metadata, refine, uploads
 from app.services.ai import router as ai_router
 from app.services.dedupe import find_duplicate
 
@@ -123,6 +128,7 @@ async def add_candidate(
     extraction_id: int | None = None,
     candidate_index: int | None = None,
     reason_override: str | None = None,
+    source: str = "immich",
 ) -> Book | None:
     """Add one already-resolved candidate. None if it is already on the shelf.
 
@@ -148,7 +154,7 @@ async def add_candidate(
     book = Book(
         owner_id=owner_id,
         **fields,
-        source="immich",
+        source=source,
         needs_review=reason is not None,
         review_reason=reason,
         immich_asset_id=asset_id,
@@ -174,104 +180,188 @@ async def process_asset(
 
     Returns (status, books_added, duplicates).
     """
-    record = await session.get(ImmichAsset, asset.id)
+    record = await _start(session, owner_id, asset.id, album_id)
+    if not asset.is_image:
+        record.status = "done"
+        record.error = "not an image"
+        record.processed_at = datetime.now(timezone.utc)
+        await session.commit()
+        return "skipped", 0, 0
+
+    try:
+        return await _read(
+            session, record, lambda: immich.download_asset(conn, asset.id, client=client)
+        )
+    except (immich.ImmichUnavailable, extract.ExtractionUnavailable) as exc:
+        return await _not_read(session, asset.id, exc), 0, 0
+
+
+# Uploads being read right now, so one is never read twice at once (sent
+# again, or picked up by the poller). In memory: the API is one process.
+_uploads_in_progress: set[str] = set()
+
+
+@contextmanager
+def claim_upload(asset_id: str) -> Iterator[bool]:
+    """Hold this around process_upload. Yields False if someone else has it."""
+    if asset_id in _uploads_in_progress:
+        yield False
+        return
+    _uploads_in_progress.add(asset_id)
+    try:
+        yield True
+    finally:
+        _uploads_in_progress.discard(asset_id)
+
+
+async def process_upload(session: AsyncSession, owner_id, asset_id: str) -> tuple[str, int, int]:
+    """Read a saved upload. Returns (status, books_added, duplicates).
+
+    Unlike a screenshot from an album, someone is waiting for the answer: a
+    failure is recorded and then raised. A busy queue is not a failure; the
+    poller comes back for it. The caller holds claim_upload.
+    """
+    try:
+        record = await _start(session, owner_id, asset_id, uploads.ALBUM_ID)
+        return await _read(
+            session, record, lambda: asyncio.to_thread(uploads.load, asset_id), source=uploads.SOURCE
+        )
+    except extract.ExtractionUnavailable as exc:
+        status = await _not_read(session, asset_id, exc)
+        if status != WAITING:
+            raise
+        return status, 0, 0
+
+
+async def read_waiting_uploads() -> None:
+    """Uploads the local AI queue had no time for, or a restart cut off."""
+    async with SessionLocal() as session:
+        rows = await session.execute(
+            select(ImmichAsset.asset_id, ImmichAsset.owner_id)
+            .where(ImmichAsset.album_id == uploads.ALBUM_ID, ImmichAsset.status == WAITING)
+            .order_by(ImmichAsset.created_at)
+        )
+        waiting = rows.all()
+        await session.commit()
+        for asset_id, owner_id in waiting:
+            try:
+                with claim_upload(asset_id) as mine:
+                    if not mine:
+                        continue
+                    status, _, _ = await process_upload(session, owner_id, asset_id)
+            except extract.ExtractionUnavailable:
+                continue  # recorded as failed
+            except FileNotFoundError as exc:
+                await _not_read(session, asset_id, exc)
+                continue
+            if status == WAITING:
+                return  # the rest would wait on the same queue
+
+
+async def _start(session: AsyncSession, owner_id, asset_id: str, album_id: str) -> ImmichAsset:
+    record = await session.get(ImmichAsset, asset_id)
     if record is None:
         record = ImmichAsset(
-            asset_id=asset.id, owner_id=owner_id, album_id=album_id, status="processing"
+            asset_id=asset_id, owner_id=owner_id, album_id=album_id, status="processing"
         )
         session.add(record)
     else:
         record.status = "processing"
         record.album_id = album_id
     await session.commit()
+    return record
 
-    try:
-        if not asset.is_image:
-            record.status = "done"
-            record.error = "not an image"
-            record.processed_at = datetime.now(timezone.utc)
-            await session.commit()
-            return "skipped", 0, 0
 
-        image = await immich.download_asset(conn, asset.id, client=client)
-        result = await extract.extract_books(image, user_id=owner_id)
-        policy = await ai_router.route_policy(extract.ROUTE)
+async def _not_read(session: AsyncSession, asset_id: str, exc: Exception) -> str:
+    """Record why an image was not read. Returns its new status."""
+    status = WAITING if getattr(exc, "error_class", None) == "queue_busy" else "failed"
+    await session.rollback()
+    record = await session.get(ImmichAsset, asset_id)
+    if record is not None:
+        record.status = status
+        record.error = str(exc)[:500]
+    await session.commit()
+    log.warning("asset %s %s: %s", asset_id, status, exc)
+    return status
 
-        # Network first, then one short write transaction. Holding a
-        # transaction across these lookups would hold SQLite's write lock for
-        # seconds at a time (see app/db.py).
-        resolved = []
-        for candidate in result.books:
-            match, score = await metadata.resolve(
-                candidate.title, candidate.author, theme=result.theme
-            )
-            resolved.append((candidate, match, score))
 
-        saved = await extractions.save(
-            session,
-            owner_id=owner_id,
-            asset_id=asset.id,
-            result=result,
-            image_sha256=extractions.sha256(image),
+async def _read(
+    session: AsyncSession,
+    record: ImmichAsset,
+    load: Callable[[], Awaitable[bytes]],
+    *,
+    source: str = "immich",
+) -> tuple[str, int, int]:
+    """Read one image and add its books. Returns (status, added, duplicates)."""
+    owner_id, asset_id = record.owner_id, record.asset_id
+    image = await load()
+    result = await extract.extract_books(image, user_id=owner_id)
+    policy = await ai_router.route_policy(extract.ROUTE)
+
+    # Network first, then one short write transaction. Holding a
+    # transaction across these lookups would hold SQLite's write lock for
+    # seconds at a time (see app/db.py).
+    resolved = []
+    for candidate in result.books:
+        match, score = await metadata.resolve(
+            candidate.title, candidate.author, theme=result.theme
         )
-        added = duplicates = 0
-        for index, (candidate, match, score) in enumerate(resolved):
-            book = await add_candidate(
-                session, owner_id, candidate, match, score, asset.id,
-                extraction_id=saved.id, candidate_index=index,
-            )
-            if book is not None:
-                added += 1
-            else:
-                duplicates += 1
+        resolved.append((candidate, match, score))
 
-        # The cheap reading is in; the strong model re-reads it overnight.
-        if policy is Policy.fast_then_refine and result.tier == Tier.fast.value:
-            jobs.enqueue(
-                session,
-                refine.JOB_KIND,
-                {"asset_id": asset.id},
-                user_id=owner_id,
-            )
+    saved = await extractions.save(
+        session,
+        owner_id=owner_id,
+        asset_id=asset_id,
+        result=result,
+        image_sha256=extractions.sha256(image),
+    )
+    added = duplicates = 0
+    for index, (candidate, match, score) in enumerate(resolved):
+        book = await add_candidate(
+            session, owner_id, candidate, match, score, asset_id,
+            extraction_id=saved.id, candidate_index=index, source=source,
+        )
+        if book is not None:
+            added += 1
+        else:
+            duplicates += 1
 
-        record.books_found = added
-        record.processed_at = datetime.now(timezone.utc)
-        record.error = None
-        # The context is kept for debugging a bad extraction later — without it
-        # a wrong title is just a wrong title, with no way to see why.
-        record.raw_response = {
-            "extraction_id": saved.id,
-            "context": {
-                "kind": result.kind,
-                "text_content": result.text_content[:1000],
-                "theme": result.theme,
-                "notes": result.notes,
-            },
-            "books": [
-                {
-                    "title": c.title,
-                    "author": c.author,
-                    "evidence": c.evidence,
-                    "confidence": c.confidence,
-                }
-                for c in result.books
-            ],
-            "duplicates": duplicates,
-        }
-        record.status = "done" if result.found_books else "no_books_found"
-        await session.commit()
-        return record.status, added, duplicates
+    # The cheap reading is in; the strong model re-reads it overnight.
+    if policy is Policy.fast_then_refine and result.tier == Tier.fast.value:
+        jobs.enqueue(
+            session,
+            refine.JOB_KIND,
+            {"asset_id": asset_id},
+            user_id=owner_id,
+        )
 
-    except (immich.ImmichUnavailable, extract.ExtractionUnavailable) as exc:
-        status = WAITING if getattr(exc, "error_class", None) == "queue_busy" else "failed"
-        await session.rollback()
-        record = await session.get(ImmichAsset, asset.id)
-        if record is not None:
-            record.status = status
-            record.error = str(exc)[:500]
-            await session.commit()
-        log.warning("asset %s %s: %s", asset.id, status, exc)
-        return status, 0, 0
+    record.books_found = added
+    record.processed_at = datetime.now(timezone.utc)
+    record.error = None
+    # The context is kept for debugging a bad extraction later — without it
+    # a wrong title is just a wrong title, with no way to see why.
+    record.raw_response = {
+        "extraction_id": saved.id,
+        "context": {
+            "kind": result.kind,
+            "text_content": result.text_content[:1000],
+            "theme": result.theme,
+            "notes": result.notes,
+        },
+        "books": [
+            {
+                "title": c.title,
+                "author": c.author,
+                "evidence": c.evidence,
+                "confidence": c.confidence,
+            }
+            for c in result.books
+        ],
+        "duplicates": duplicates,
+    }
+    record.status = "done" if result.found_books else "no_books_found"
+    await session.commit()
+    return record.status, added, duplicates
 
 
 async def _sync_connection(
@@ -395,6 +485,7 @@ async def poll_forever() -> None:
             report = await sync_once()
             if report.processed or (report.errors and report.errors != ["no Immich connection is configured"]):
                 log.info("ingest: %s", report.as_dict())
+            await read_waiting_uploads()
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -404,4 +495,4 @@ async def poll_forever() -> None:
         await asyncio.sleep(interval)
 
 
-__all__ = ["SyncReport", "poll_forever", "process_asset", "sync_once"]
+__all__ = ["SyncReport", "claim_upload", "poll_forever", "process_asset", "process_upload", "sync_once"]
