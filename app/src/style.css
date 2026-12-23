@@ -214,6 +214,53 @@ body {
   object-fit: cover;
 }
 
+/* BookCover's own box: the title placeholder and the image stack inside it. */
+.cover-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* A cover fades up over its title card as it arrives, rather than popping in
+   line by line as it downloads. Cached covers skip the fade. */
+.cover-img {
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+}
+
+.cover-img.is-loaded {
+  opacity: 1;
+}
+
+.cover-img.is-instant {
+  transition: none;
+}
+
+/* A soft sheen across the title card while its cover is still on the way. */
+@keyframes cover-sheen {
+  from { background-position: 160% 0, 0 0; }
+  to { background-position: -60% 0, 0 0; }
+}
+
+.cover-pending {
+  background-image:
+    linear-gradient(
+      100deg,
+      transparent 30%,
+      rgba(255, 255, 255, 0.1) 50%,
+      transparent 70%
+    ),
+    linear-gradient(to bottom right, #475569, #1e293b);
+  background-size: 220% 100%, 100% 100%;
+  animation: cover-sheen 1.4s ease-in-out infinite;
+}
+
+/* The shelf slot of the book open in the dialog: the book is off the shelf,
+   so its spot stands empty until it is put back. */
+.book-cover.is-lifted {
+  visibility: hidden;
+}
+
 /* A book standing on a shelf: an ambient shadow plus a tight, dark contact
    shadow at the base where it meets the board. */
 .book-standing {
@@ -338,44 +385,44 @@ body {
    Motion
    ------------------------------------------------------------------------- */
 
-/* Books arriving on a shelf as it scrolls into view: they tilt up from the
-   board and settle, as if being stood upright. The transform origin is the
-   base of the book so it pivots on the shelf rather than in mid-air. */
+/* Books arriving on a shelf as it scrolls into view: each one slides in from
+   the left and tilts up from the board as it settles, as if being stood
+   upright on the shelf. The transform origin is the base of the book so it
+   pivots on the shelf rather than in mid-air. */
 @keyframes book-stand-up {
   from {
     opacity: 0;
-    transform: perspective(900px) rotateX(38deg) translateY(10px);
+    transform: perspective(900px) translateX(-28px) rotateX(34deg) rotateZ(-4deg)
+      translateY(10px);
+  }
+  60% {
+    opacity: 1;
   }
   to {
     opacity: 1;
-    transform: perspective(900px) rotateX(0deg) translateY(0);
+    transform: perspective(900px) translateX(0) rotateX(0deg) rotateZ(0deg) translateY(0);
   }
 }
 
 .book-arrive {
-  transform-origin: 50% 100%;
+  transform-origin: 30% 100%;
   /* Held until the row is genuinely visible — the scroller mounts rows 400px
      early, so animating on mount meant the effect was over before you saw it. */
   opacity: 0;
 }
 
+/* Each book starts a beat after the one to its left (--i is its column), so a
+   shelf fills left to right; --row-delay cascades shelves that arrive
+   together, top to bottom. */
 .row-visible .book-arrive {
-  animation: book-stand-up 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: book-stand-up 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--row-delay, 0ms) + var(--i, 0) * 70ms);
 }
-
-/* Each book in a row starts a beat after the one to its left, so a shelf
-   fills left-to-right rather than snapping in all at once. */
-.row-visible .book-arrive:nth-child(2) { animation-delay: 55ms; }
-.row-visible .book-arrive:nth-child(3) { animation-delay: 110ms; }
-.row-visible .book-arrive:nth-child(4) { animation-delay: 165ms; }
-.row-visible .book-arrive:nth-child(5) { animation-delay: 220ms; }
-.row-visible .book-arrive:nth-child(6) { animation-delay: 275ms; }
-.row-visible .book-arrive:nth-child(7) { animation-delay: 330ms; }
 
 /* The captions above follow the same stagger, a touch softer. */
 @keyframes caption-arrive {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .caption-arrive {
@@ -383,15 +430,9 @@ body {
 }
 
 .row-visible .caption-arrive {
-  animation: caption-arrive 380ms ease-out both;
+  animation: caption-arrive 420ms ease-out both;
+  animation-delay: calc(var(--row-delay, 0ms) + var(--i, 0) * 70ms + 80ms);
 }
-
-.row-visible .caption-arrive:nth-child(2) { animation-delay: 55ms; }
-.row-visible .caption-arrive:nth-child(3) { animation-delay: 110ms; }
-.row-visible .caption-arrive:nth-child(4) { animation-delay: 165ms; }
-.row-visible .caption-arrive:nth-child(5) { animation-delay: 220ms; }
-.row-visible .caption-arrive:nth-child(6) { animation-delay: 275ms; }
-.row-visible .caption-arrive:nth-child(7) { animation-delay: 330ms; }
 
 /* A row the reader has already scrolled past renders settled. Must come after
    the .row-visible rules above: both are single-class selectors, so source
@@ -456,6 +497,50 @@ body {
 .book-closing {
   transform-origin: 50% 50%;
   animation: book-close 240ms ease-in both;
+}
+
+/* The front cover swinging open over the right-hand page. Hinged on its left
+   edge, which is the spine at the centre of the spread. */
+.book-swing {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* Each face is hinged and rotated on its own (see playSwing in BookDialog),
+   so backface-visibility works without a shared 3D context. */
+.book-swing-front,
+.book-swing-back {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.book-swing-front {
+  box-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.45),
+    0 18px 36px -10px rgba(0, 0, 0, 0.6);
+}
+
+/* Fill, not cover: the panel stretches as it flies, and filling keeps the
+   cover identical to the one on the shelf at the moment it lifts off. */
+.book-swing-front img {
+  object-fit: fill;
+}
+
+/* Inside of the cover: endpaper, darkening toward the spine. */
+.book-swing-back {
+  transform: translateX(50%) rotateY(180deg) translateX(-50%);
+  border-radius: 6px 2px 2px 6px;
+  background:
+    linear-gradient(to left, rgba(90, 62, 34, 0.28) 0%, transparent 14%),
+    #eadcc0;
 }
 
 @keyframes backdrop-in {
@@ -559,9 +644,14 @@ body {
   .row-visible .caption-arrive,
   .book-opening,
   .book-closing,
-  .backdrop-fade {
+  .backdrop-fade,
+  .cover-pending {
     animation: none;
     opacity: 1;
     transform: none;
+  }
+
+  .cover-img {
+    transition: none;
   }
 }

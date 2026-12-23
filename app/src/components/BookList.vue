@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 
 import BookActions from './BookActions.vue'
+import { liftedBookId } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import BookCover from './BookCover.vue'
 
@@ -42,7 +43,11 @@ defineExpose({
           @keydown.space.prevent.self="emit('select', item.id)"
         >
           <div class="flex items-start gap-3">
-            <div class="book-cover w-12 aspect-[2/3] flex-shrink-0">
+            <div
+              class="book-cover w-12 aspect-[2/3] flex-shrink-0"
+              :class="{ 'is-lifted': liftedBookId === item.id }"
+              :data-cover-id="item.id"
+            >
               <BookCover :book="item" />
             </div>
 

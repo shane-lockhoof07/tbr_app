@@ -1,11 +1,12 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 
 import BookActions from './BookActions.vue'
 import BookCover from './BookCover.vue'
 import RatingInput from './RatingInput.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import api from '../services/api'
+import { coverRect, liftedBookId } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import { useAuthStore } from '../stores/auth'
 
@@ -24,6 +25,17 @@ const error = ref(null)
 const editing = ref(false)
 // Set while the book swings shut, so the animation can finish before unmount.
 const closing = ref(false)
+// The panel stays hidden until the book has loaded, because the opening
+// animation needs the panel's final size to fly from the shelf to it.
+const revealed = ref(false)
+// 'book-opening' / 'book-closing' when there is no shelf book to fly from or
+// to (opened from a link, or the book has since moved shelves).
+const fallbackAnim = ref('')
+// The front cover that swings open over the pages during the animation.
+const showSwing = ref(false)
+const stageEl = ref(null)
+const wrapEl = ref(null)
+const swingEl = ref(null)
 const dialogEl = ref(null)
 const titleInput = ref(null)
 
@@ -88,21 +100,246 @@ async function load(id) {
   }
 }
 
+// --- Opening and closing as a book --------------------------------------
+//
+// The closed book is the right-hand page of the spread: open, the front cover
+// has swung over to the left around the spine in the middle. So the panel
+// starts scaled down with its right half laid exactly over the book on the
+// shelf, its left half clipped away and the cover drawn on top. It flies to
+// the centre still closed, then the cover swings open across the gutter and
+// the left page unfolds beneath it. Closing plays the same in reverse.
+
+const FLY_MS = 340
+const SWING_MS = 520
+const CLOSE_SWING_MS = 320
+const CLOSE_FLY_MS = 300
+const EASE_FLY = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const EASE_SWING = 'cubic-bezier(0.45, 0, 0.2, 1)'
+const SWING_PERSPECTIVE = 'perspective(1600px)'
+
+let running = []
+
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+function stopAnimations() {
+  for (const a of running) a.cancel()
+  running = []
+}
+
+function play(el, keyframes, options) {
+  if (!el?.animate) return null
+  const a = el.animate(keyframes, { fill: 'both', ...options })
+  running.push(a)
+  return a
+}
+
+// The transform that maps the full-size wrapper onto the closed book: right
+// half over the shelf cover, scaled from the top-left corner.
+function closedTransform(panel, cover) {
+  const sx = cover.width / (panel.width / 2)
+  const sy = cover.height / panel.height
+  const tx = cover.left - cover.width - panel.left
+  const ty = cover.top - panel.top
+  return `translate(${tx}px, ${ty}px) scale(${sx}, ${sy})`
+}
+
+// Swing the cover through the given angles. The two faces rotate separately,
+// each hiding its own back, rather than as one preserve-3d group: any
+// opacity on a shared parent flattens the group, and the front would then
+// show through mirrored once it passed 90 degrees. `back` is the inside
+// face's opacity at that stop, for fading it in or out.
+function playSwing(swing, stops, options) {
+  const front = swing.querySelector('.book-swing-front')
+  const inside = swing.querySelector('.book-swing-back')
+  // The inside face turns with the front, then is flipped in place about its
+  // own centre: it faces the other way, and reads the right way round once
+  // the cover lies open on the left.
+  const frames = (inside, withOpacity) =>
+    stops.map(({ deg, offset, easing, back = 1 }) => {
+      const turn = `${SWING_PERSPECTIVE} rotateY(${deg}deg)`
+      const f = {
+        transform: inside ? `${turn} translateX(50%) rotateY(180deg) translateX(-50%)` : turn,
+      }
+      if (offset !== undefined) f.offset = offset
+      if (easing) f.easing = easing
+      if (withOpacity) f.opacity = back
+      return f
+    })
+  play(front, frames(false, false), options)
+  return play(inside, frames(true, true), options)
+}
+
+function contentChildren() {
+  return [...(dialogEl.value?.children ?? [])]
+}
+
+async function reveal(id) {
+  await nextTick()
+  if (props.bookId !== id || !dialogEl.value) return
+  const from = book.value && !prefersReducedMotion() ? coverRect(id) : null
+  revealed.value = true
+  // Focus can only move in once the panel is visible. The dialog is modal, so
+  // focus moves into it and Escape closes it.
+  nextTick(() => dialogEl.value?.focus({ preventScroll: true }))
+  if (!from) {
+    fallbackAnim.value = prefersReducedMotion() ? '' : 'book-opening'
+    return
+  }
+
+  showSwing.value = true
+  liftedBookId.value = id
+  await nextTick()
+  const wrap = wrapEl.value
+  const panel = dialogEl.value
+  const swing = swingEl.value
+  if (!wrap || !panel || !swing) return
+  const to = wrap.getBoundingClientRect()
+  const total = FLY_MS + SWING_MS
+
+  play(wrap, [{ transform: closedTransform(to, from) }, { transform: 'none' }], {
+    duration: FLY_MS,
+    easing: EASE_FLY,
+  })
+  play(
+    panel,
+    [
+      { clipPath: 'inset(-12px -12px -12px 50%)' },
+      { clipPath: 'inset(-12px -12px -12px 50%)', offset: (FLY_MS + SWING_MS * 0.3) / total },
+      { clipPath: 'inset(-12px -12px -12px -12px)', offset: (FLY_MS + SWING_MS * 0.85) / total },
+      { clipPath: 'inset(-12px -12px -12px -12px)' },
+    ],
+    { duration: total, fill: 'backwards' }
+  )
+  // Ink on the pages appears once they are mostly open; while the panel is
+  // stretched it would only smear.
+  for (const child of contentChildren()) {
+    play(child, [{ opacity: 0 }, { opacity: 0, offset: 0.72 }, { opacity: 1 }], {
+      duration: total,
+      fill: 'backwards',
+    })
+  }
+  // Held shut for the flight, then swung open with its own curve; the inside
+  // of the cover fades at the end to leave the left page showing.
+  const swingAnim = playSwing(
+    swing,
+    [
+      { deg: 0 },
+      { deg: 0, offset: FLY_MS / total, easing: EASE_SWING },
+      { deg: -180, offset: 0.94 },
+      { deg: -180, back: 0 },
+    ],
+    { duration: total }
+  )
+  try {
+    await swingAnim?.finished
+  } catch {
+    return // cancelled: closed mid-open
+  }
+  stopAnimations()
+  showSwing.value = false
+}
+
+async function animateClose() {
+  stopAnimations()
+  showSwing.value = false
+  const id = props.bookId
+  // Closed before it finished loading: nothing is showing yet to animate.
+  if (!revealed.value) return
+  const target = book.value && !prefersReducedMotion() ? coverRect(id) : null
+  const stage = stageEl.value
+  if (!target || !wrapEl.value) {
+    fallbackAnim.value = prefersReducedMotion() ? '' : 'book-closing'
+    if (fallbackAnim.value) await new Promise((r) => setTimeout(r, 220))
+    return
+  }
+
+  showSwing.value = true
+  liftedBookId.value = id
+  await nextTick()
+  const wrap = wrapEl.value
+  const panel = dialogEl.value
+  const swing = swingEl.value
+  if (!wrap || !panel || !swing) return
+  const from = wrap.getBoundingClientRect()
+  const total = CLOSE_SWING_MS + CLOSE_FLY_MS
+
+  for (const child of contentChildren()) {
+    play(child, [{ opacity: 1 }, { opacity: 0, offset: 0.25 }, { opacity: 0 }], {
+      duration: total,
+    })
+  }
+  play(
+    panel,
+    [
+      { clipPath: 'inset(-12px -12px -12px -12px)' },
+      { clipPath: 'inset(-12px -12px -12px 50%)', offset: (CLOSE_SWING_MS * 0.7) / total },
+      { clipPath: 'inset(-12px -12px -12px 50%)' },
+    ],
+    { duration: total }
+  )
+  playSwing(
+    swing,
+    [
+      { deg: -180, back: 0 },
+      { deg: -180, offset: 0.06, easing: EASE_SWING },
+      { deg: 0, offset: CLOSE_SWING_MS / total },
+      { deg: 0 },
+    ],
+    { duration: total }
+  )
+  if (stage) {
+    play(stage, [{ backgroundColor: 'rgba(0, 0, 0, 0.7)' }, { backgroundColor: 'rgba(0, 0, 0, 0)' }], {
+      duration: total,
+      easing: 'ease-in',
+    })
+  }
+  const fly = play(wrap, [{ transform: 'none' }, { transform: closedTransform(from, target) }], {
+    duration: CLOSE_FLY_MS,
+    delay: CLOSE_SWING_MS,
+    easing: 'cubic-bezier(0.55, 0, 0.75, 0.3)',
+  })
+  try {
+    await fly?.finished
+  } catch {
+    // Cancelled; close anyway.
+  }
+}
+
 watch(
   () => props.bookId,
-  (id) => {
+  async (id) => {
+    stopAnimations()
+    revealed.value = false
+    fallbackAnim.value = ''
+    showSwing.value = false
     if (id) {
       closing.value = false
-      load(id)
-      // The dialog is modal, so focus moves into it and Escape closes it.
-      nextTick(() => dialogEl.value?.focus())
+      // A slow load should not leave only an empty backdrop: after a moment,
+      // show the panel with its loading state and skip the flight.
+      const slow = setTimeout(() => {
+        if (props.bookId !== id || revealed.value) return
+        revealed.value = true
+        fallbackAnim.value = prefersReducedMotion() ? '' : 'book-opening'
+        nextTick(() => dialogEl.value?.focus({ preventScroll: true }))
+      }, 450)
+      await load(id)
+      clearTimeout(slow)
+      if (props.bookId === id && !revealed.value) reveal(id)
     } else {
       book.value = null
       editing.value = false
+      liftedBookId.value = null
     }
   },
   { immediate: true }
 )
+
+onUnmounted(() => {
+  stopAnimations()
+  liftedBookId.value = null
+})
 
 async function startEditing() {
   resetDraft()
@@ -163,13 +400,13 @@ function requestClose() {
   if (editing.value && dirty.value) {
     if (!confirm('Discard your unsaved changes?')) return
   }
-  // Let the book swing shut before unmounting. Matches .book-closing's
-  // duration; the flag also guards against a second close mid-animation.
+  // Let the book swing shut, back onto its shelf, before unmounting. The flag
+  // also guards against a second close mid-animation.
   closing.value = true
-  setTimeout(() => {
+  animateClose().finally(() => {
     closing.value = false
     emit('close')
-  }, 200)
+  })
 }
 
 function onBackdrop(event) {
@@ -233,15 +470,22 @@ function formatDate(value) {
   <Teleport to="body">
     <div
       v-if="bookId"
+      ref="stageEl"
       class="dialog-stage backdrop-fade fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto bg-black/70"
       @click="onBackdrop"
     >
-      <!-- The panel is an open book: cream pages with a gutter down the middle,
-           swinging open around its left edge like a cover. -->
+      <!-- The wrapper is what flies between the shelf and the centre; the
+           panel inside is clipped to one page while the book is closed, and
+           the swinging cover sits beside it so the clip never cuts it off. -->
+      <div
+        ref="wrapEl"
+        class="relative w-full max-w-2xl my-auto"
+        :class="[fallbackAnim, { invisible: !revealed }]"
+      >
+      <!-- The panel is an open book: cream pages with a gutter down the middle. -->
       <div
         ref="dialogEl"
-        class="open-book relative w-full max-w-2xl my-auto rounded-r-lg rounded-l-sm focus:outline-none"
-        :class="closing ? 'book-closing' : 'book-opening'"
+        class="open-book relative w-full rounded-r-lg rounded-l-sm focus:outline-none"
         role="dialog"
         aria-modal="true"
         :aria-label="shown || 'Book details'"
@@ -512,6 +756,17 @@ function formatDate(value) {
             </div>
           </div>
         </template>
+      </div>
+
+      <!-- The front cover, during the open and close animations only. Its
+           front is the book's cover; its back is the inside of the cover,
+           which lands on the left page once it has swung open. -->
+      <div v-if="showSwing && book" ref="swingEl" class="book-swing" aria-hidden="true">
+        <div class="book-swing-front book-cover">
+          <BookCover :book="book" />
+        </div>
+        <div class="book-swing-back"></div>
+      </div>
       </div>
     </div>
   </Teleport>

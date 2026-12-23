@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RecycleScroller } from 'vue-virtual-scroller'
 
 import BookActions from './BookActions.vue'
+import { liftedBookId, preloadCover } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import BookCover from './BookCover.vue'
 
@@ -65,6 +66,38 @@ function onResize() {
 // out by the time you could see it.
 let observer = null
 
+// Rows that come into view together (first paint, a fast fling) cascade top to
+// bottom as well as left to right, instead of every shelf starting at once.
+const ROW_STAGGER_MS = 140
+
+function ensureObserver() {
+  if (observer || typeof IntersectionObserver === 'undefined') return observer
+  const root = scroller.value?.$el
+  // The first rows render before the scroller's element is available; they are
+  // picked up again on the next render, once there is a root to observe in.
+  if (!root) return null
+  observer = new IntersectionObserver(
+    (entries) => {
+      const arriving = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+      arriving.forEach((entry, i) => {
+        const el = entry.target
+        el.style.setProperty('--row-delay', `${i * ROW_STAGGER_MS}ms`)
+        el.classList.add('row-visible')
+        arrived.add(el.dataset.rowId)
+        // One-shot: a row that has arrived should not replay on every
+        // scroll past it.
+        observer.unobserve(el)
+      })
+    },
+    // A small negative margin means the row is genuinely on screen, not just
+    // touching the edge, before it starts.
+    { root, rootMargin: '0px 0px -40px 0px', threshold: 0.01 }
+  )
+  return observer
+}
+
 // Rows that have already made their entrance, by row id. A :ref callback runs
 // on every re-render, and the scroller recycles nodes constantly while
 // scrolling, so without this a row would replay its animation each time its
@@ -73,7 +106,13 @@ let observer = null
 const arrived = new Set()
 
 function observeRow(el, rowId) {
-  if (!el || !observer) return
+  if (!el) return
+  if (!ensureObserver()) {
+    // No IntersectionObserver at all: show the books rather than leave them
+    // waiting on an entrance that can never fire.
+    if (typeof IntersectionObserver === 'undefined') el.classList.add('row-visible', 'row-settled')
+    return
+  }
 
   // Always restamp: the scroller reuses one node for many rows, so a node
   // carrying a previous row's id would be credited with that row's arrival.
@@ -88,30 +127,28 @@ function observeRow(el, rowId) {
   }
 
   el.classList.remove('row-visible', 'row-settled')
+  el.style.removeProperty('--row-delay')
   observer.observe(el)
 }
 
 onMounted(() => {
   window.addEventListener('resize', onResize, { passive: true })
-  if (typeof IntersectionObserver !== 'undefined') {
-    observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('row-visible')
-            arrived.add(entry.target.dataset.rowId)
-            // One-shot: a row that has arrived should not replay on every
-            // scroll past it.
-            observer.unobserve(entry.target)
-          }
-        }
-      },
-      // A small negative margin means the row is genuinely on screen, not just
-      // touching the edge, before it starts.
-      { root: scroller.value?.$el ?? null, rootMargin: '0px 0px -40px 0px', threshold: 0.01 }
-    )
-  }
 })
+
+// Warm the covers a few shelves beyond what is mounted, in both directions, so
+// they are already in the cache when the scroller reaches them. Covers come
+// from Open Library through two redirects, so starting early matters.
+const PRELOAD_ROWS_AHEAD = 4
+const PRELOAD_ROWS_BEHIND = 1
+
+function onScrollerUpdate(startIndex, endIndex) {
+  const list = rows.value
+  const from = Math.max(0, startIndex - PRELOAD_ROWS_BEHIND)
+  const to = Math.min(list.length, endIndex + PRELOAD_ROWS_AHEAD)
+  for (let i = from; i < to; i++) {
+    for (const book of list[i].books) preloadCover(book.cover_url_thumb || book.cover_url)
+  }
+}
 
 onUnmounted(() => {
   window.removeEventListener('resize', onResize)
@@ -148,7 +185,9 @@ defineExpose({
     :item-size="itemSize"
     key-field="id"
     :buffer="400"
+    emit-update
     v-slot="{ item }"
+    @update="onScrollerUpdate"
   >
     <div
       :key="item.id"
@@ -167,9 +206,10 @@ defineExpose({
         }"
       >
         <button
-          v-for="book in item.books"
+          v-for="(book, i) in item.books"
           :key="`c-${item.id}-${book.id}`"
           type="button"
+          :style="{ '--i': i }"
           class="caption-arrive text-left min-w-0 h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 rounded"
           @click="emit('select', book.id)"
         >
@@ -216,8 +256,9 @@ defineExpose({
         }"
       >
         <div
-          v-for="book in item.books"
+          v-for="(book, i) in item.books"
           :key="`${item.id}-${book.id}`"
+          :style="{ '--i': i }"
           class="shelf-book book-arrive group flex justify-center items-end cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 rounded"
           role="button"
           tabindex="0"
@@ -228,6 +269,8 @@ defineExpose({
         >
           <div
             class="book-cover book-standing transition-transform duration-200 group-hover:-translate-y-1.5"
+            :class="{ 'is-lifted': liftedBookId === book.id }"
+            :data-cover-id="book.id"
             :style="{ width: `${coverWidth}px`, height: `${coverHeight}px` }"
           >
             <BookCover :book="book" />

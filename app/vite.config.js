@@ -46,12 +46,24 @@ export default defineConfig(({ command }) => ({
             // Book covers come from Open Library and change essentially never,
             // so they are worth keeping — this is what makes the shelves load
             // instantly on a second visit.
+            //
+            // The <img> tags request covers with crossorigin="anonymous", so
+            // responses are real 200s rather than opaque. Opaque responses are
+            // padded to several MB each in the storage quota, which is why the
+            // old cache had to stay small enough that a large library kept
+            // evicting and refetching its own covers. 'book-covers-v2' leaves
+            // those opaque entries behind: served to a CORS request they would
+            // fail to load (main.js deletes the old cache).
             urlPattern: /^https:\/\/covers\.openlibrary\.org\/.*/i,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'book-covers',
-              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 90 },
-              cacheableResponse: { statuses: [0, 200] },
+              cacheName: 'book-covers-v2',
+              expiration: {
+                maxEntries: 4000,
+                maxAgeSeconds: 60 * 60 * 24 * 180,
+                purgeOnQuotaError: true,
+              },
+              cacheableResponse: { statuses: [200] },
             },
           },
           {
