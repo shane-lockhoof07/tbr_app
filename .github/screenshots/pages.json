@@ -1,0 +1,34 @@
+{
+  "_comment": "Pages the screenshot workflow can take. A page is taken when its 'view', anything the view imports, or one of its 'files' (a path, or a folder ending in /) changed. 'click' presses the button, tab or link with that exact text first, or each in a list in turn; 'css=...' for anything else. 'wide' adds a 1280px shot. 'as' picks another demo account. 'default' is used when a 'global' file, which every page uses, changed.",
+  "default": ["shelves", "library"],
+  "max": 3,
+  "src": "app/src/",
+  "global": [
+    "app/src/App.vue",
+    "app/src/main.js",
+    "app/src/style.css",
+    "app/src/assets/",
+    "app/src/router/",
+    "app/index.html",
+    "app/package.json",
+    "app/package-lock.json",
+    "app/vite.config.js"
+  ],
+  "signIn": {
+    "path": "/api/auth/login",
+    "headers": {"X-Requested-With": "tbr"},
+    "accounts": {
+      "default": {"username": "reader", "password": "demo-reader-pass"},
+      "admin": {"username": "admin", "password": "demo-admin-pass"}
+    }
+  },
+  "pages": [
+    {"name": "shelves", "route": "/", "view": "app/src/views/Home.vue", "wide": true},
+    {"name": "library", "route": "/", "view": "app/src/views/Home.vue", "click": "css=aside nav button >> nth=1", "wide": true},
+    {"name": "book", "route": "/", "view": "app/src/components/BookDialog.vue", "click": "css=.shelf-book", "wide": true},
+    {"name": "search", "route": "/search", "view": "app/src/views/Search.vue", "wide": true},
+    {"name": "wrapped", "route": "/wrapped", "view": "app/src/views/Wrapped.vue", "wide": true},
+    {"name": "account", "route": "/account", "view": "app/src/views/Account.vue"},
+    {"name": "admin", "route": "/admin", "view": "app/src/views/Admin.vue", "wide": true, "as": "admin"}
+  ]
+}
