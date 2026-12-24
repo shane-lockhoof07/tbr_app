@@ -57,7 +57,9 @@ how parts fit together, `docs/auth-and-roles.md` before touching access, and
   `pip install pytest pytest-asyncio`, `pytest -q`. No network, keys or database server needed.
 - `app/`: `npm ci`, `npm run build`, and `npm test` if `package.json` has it. The tests are plain
   Node (`node --test src/utils/__tests__/*.test.mjs`): put logic worth testing in `src/utils/`.
-  Nothing tests how it looks: say what you checked by hand and what you could not (a phone).
+  Nothing tests how it looks: say what you checked by hand and what you could not (a phone). A PR
+  that changes `app/` gets before/after screenshots of the demo in a comment
+  (`.github/screenshots/`); a new view needs adding to `pages.json` there.
 
 ## Style
 
