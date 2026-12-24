@@ -31,6 +31,11 @@ const routes = [
     component: () => import('../views/Search.vue'),
     meta: { owns: true },
   },
+  {
+    path: '/wrapped',
+    name: 'Wrapped',
+    component: () => import('../views/Wrapped.vue'),
+  },
 ]
 
 const router = createRouter({
