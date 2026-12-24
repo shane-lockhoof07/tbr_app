@@ -26,12 +26,6 @@ const routes = [
     component: Home
   },
   {
-    path: '/add',
-    name: 'AddBook',
-    component: () => import('../views/AddBook.vue'),
-    meta: { owns: true },
-  },
-  {
     path: '/search',
     name: 'Search',
     component: () => import('../views/Search.vue'),

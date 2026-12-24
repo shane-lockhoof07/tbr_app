@@ -115,6 +115,10 @@ kubectl -n tbr-app create job --from=cronjob/db-backup backup-now
 
 To go back to a copy, see the top of `k8s/base/db-backup.yaml`.
 
+Photos uploaded in the app are in `/data/uploads` on the `tbr-data` volume, a few hundred KB
+each, and are not in these copies. Losing them loses no books, only the picture shown when
+reviewing one.
+
 Also keep the `tbr_master_keys` value from the secret. Without it, saved API keys must be
 re-entered; books are unaffected.
 

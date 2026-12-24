@@ -58,6 +58,8 @@ POLICY = {
     ("POST", "/api/books"): "owner_role",
     ("GET", "/api/books/{book_id}"): "book_read",
     ("PATCH", "/api/books/{book_id}"): "book_write",
+    ("PUT", "/api/books/queue"): "owner_role",
+    ("PUT", "/api/books/{book_id}/place"): "book_write",
     ("POST", "/api/books/{book_id}/review"): "book_write",
     ("DELETE", "/api/books/{book_id}"): "book_write",
     ("POST", "/api/books/{book_id}/suggestion"): "book_write",
@@ -68,6 +70,7 @@ POLICY = {
     ("GET", "/api/search"): "owner_role",
     ("GET", "/api/immich/status"): "owner_role",
     ("POST", "/api/immich/sync"): "owner_role",
+    ("POST", "/api/uploads"): "owner_role",
     ("GET", "/api/immich/assets/{asset_id}/extraction"): "asset",
     ("GET", "/api/immich/assets/{asset_id}/thumbnail"): "asset",
 }
@@ -164,6 +167,7 @@ async def call(client, method, path, **kw):
 BODIES = {
     "PATCH": {"json": {"title": "changed"}},
     "POST": {"json": {}},
+    "PUT": {"json": {"place": "next"}},
 }
 
 

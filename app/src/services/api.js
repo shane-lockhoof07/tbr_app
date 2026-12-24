@@ -1,7 +1,7 @@
 // HTTP client for the TBR API.
 //
-// Replaces the old localStorage db layer (src/db/). Sorting, filtering and
-// series grouping all happen server-side now.
+// Replaces the old localStorage db layer (src/db/). Sorting and filtering
+// happen server-side; arranging books onto shelves does not (utils/shelves.js).
 
 const BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -66,7 +66,7 @@ function toQuery(params) {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     // Omit null/undefined/'' so the server's own defaults apply, but keep
-    // `false` — it is meaningful for needs_review and group_by_series.
+    // `false` — it is meaningful for needs_review.
     if (value === null || value === undefined || value === '') continue
     search.set(key, String(value))
   }
@@ -77,15 +77,14 @@ function toQuery(params) {
 export const api = {
   /**
    * List books.
-   * @returns {Promise<{books, total, counts} | {series, standalone, total, counts}>}
+   * @returns {Promise<{books, total, counts}>}
    */
-  listBooks({ filter, sort, needsReview, groupBySeries, q, owner } = {}) {
+  listBooks({ filter, sort, needsReview, q, owner } = {}) {
     return request(
       `/books${toQuery({
         filter,
         sort,
         needs_review: needsReview,
-        group_by_series: groupBySeries,
         q,
         owner,
       })}`
@@ -102,6 +101,16 @@ export const api = {
 
   updateBook(id, updates) {
     return request(`/books/${id}`, { method: 'PATCH', body: JSON.stringify(updates) })
+  },
+
+  /** Move an unfinished book: 'reading', 'next' (end of Up next) or 'shelf'. */
+  placeBook(id, place) {
+    return request(`/books/${id}/place`, { method: 'PUT', body: JSON.stringify({ place }) })
+  },
+
+  /** Put Up next in this order. */
+  reorderQueue(ids) {
+    return request('/books/queue', { method: 'PUT', body: JSON.stringify({ ids }) })
   },
 
   /** `reason: 'not_in_image'` also records that the model invented it. */
@@ -145,6 +154,19 @@ export const api = {
   /** URL of the source screenshot. Proxied, so the Immich key stays server-side. */
   assetThumbnailUrl(assetId, size = 'preview') {
     return `${BASE}/immich/assets/${assetId}/thumbnail?size=${size}`
+  },
+
+  /**
+   * Read a photo and add the books in it. Answers when it has been read, which
+   * can take minutes if a local model has to wake up.
+   * @returns {Promise<{status: 'added'|'duplicate'|'waiting', books, already_owned}>}
+   */
+  uploadPhoto(file) {
+    return request('/uploads', {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    })
   },
 
   /** Search the metadata provider for books to add. */

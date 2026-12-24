@@ -62,6 +62,12 @@ async def test_reset_is_repeatable(world, session_factory):
     assert len(await books_of(session_factory, reader)) == first
 
 
+async def test_the_reading_shelf_is_stocked(world):
+    books = (await world["reader"].get("/api/books")).json()["books"]
+    assert sum(b["reading_since"] is not None for b in books) == 2
+    assert sum(b["queue_position"] is not None for b in books) == 4
+
+
 async def test_login_page_info(world):
     info = (await world["anon"].get("/api/demo")).json()
     assert info["enabled"] is True

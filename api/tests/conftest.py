@@ -55,7 +55,7 @@ async def engine(tmp_path):
 
 
 @pytest.fixture
-async def session_factory(engine, monkeypatch):
+async def session_factory(engine, monkeypatch, tmp_path):
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     # Code that opens its own sessions (background work, the AI router)
     # must use the test database too.
@@ -66,6 +66,9 @@ async def session_factory(engine, monkeypatch):
     monkeypatch.setattr(ingest, "SessionLocal", factory)
     monkeypatch.setattr(jobs, "sessionmaker", factory)
     monkeypatch.setattr(refine, "sessionmaker", factory)
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
     return factory
 
 

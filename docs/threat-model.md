@@ -6,6 +6,7 @@
 |---|---|
 | People's libraries and reading history | Personal; each library is private unless its owner shares it. |
 | Screenshots in Immich | They live in a **personal photo library**. A bug here could expose any photo, not just book screenshots. |
+| Photos uploaded in the app | Someone's own photos, which can show more than a book. |
 | API keys saved in the app (AI providers, Immich) | Cost money or open a photo library. |
 | AI spend | A stolen session or a loop could run up a bill. |
 | The home network the app runs on | The API can make outbound requests, so it must not become a way into the LAN. |
@@ -84,8 +85,12 @@ Details: [auth-and-roles.md](auth-and-roles.md).
 - Base images are pinned by digest, and Python dependencies are installed from a
   hash-locked `requirements.lock`.
 - Strict Content-Security-Policy and the usual security headers, served by nginx.
-- Uploaded images are size-, pixel- and format-checked before decoding (guards against
-  decompression bombs).
+- Images are size-, pixel- and format-checked before decoding (guards against decompression
+  bombs). The type comes from the bytes, never the name.
+- An uploaded photo (20 MB at most) is stored only as a re-encoded, shrunken JPEG, without its
+  metadata, such as where it was taken. Its file name is an id the server makes, and it is
+  served under the same rule as any screenshot. Uploads are off in the public demo, where
+  visitors share an account.
 - The audit log is append-only, enforced by database triggers. It records sign-ins, user and
   role changes, shares, settings and key changes.
 

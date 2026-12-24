@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     # development; containers set DATABASE_URL to a path on their data volume.
     database_url: str = "sqlite+aiosqlite:///./data/tbr.db"
 
+    # Photos uploaded in the app (services/uploads.py). Empty: an `uploads`
+    # directory beside the database.
+    upload_dir: str = ""
+
     cors_origins: str = "http://localhost:5173"
 
     # --- Sessions ---

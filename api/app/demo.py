@@ -68,6 +68,8 @@ BLOCKED = [
     ("POST", "/api/shares"),
     ("DELETE", "/api/shares"),
     ("POST", "/api/immich/sync"),
+    # Visitors share one account: a photo would be shown to the next one.
+    ("POST", "/api/uploads"),
     ("PUT", "/api/admin/jobs/schedule"),
 ]
 
@@ -256,6 +258,12 @@ def shelf_books(rows, owner_id, *, seed: int) -> list:
             date_read=added + timedelta(days=rng.randint(5, 90)) if is_read else None,
             source=rng.choice(["manual", "search", "immich"]),
         ))
+    # A lived-in reading shelf: two on the go, a few lined up.
+    unread = [b for b in books if not b.is_read]
+    for i, book in enumerate(unread[:2]):
+        book.reading_since = now - timedelta(days=4 + 9 * i)
+    for i, book in enumerate(unread[2:6]):
+        book.queue_position = i
     return books
 
 

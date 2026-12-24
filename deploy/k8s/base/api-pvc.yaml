@@ -1,4 +1,5 @@
-# The API's SQLite database. ReadWriteOnce on the node's NVMe (local-path):
+# The API's SQLite database, and photos uploaded in the app (/data/uploads).
+# ReadWriteOnce on the node's NVMe (local-path):
 # SQLite needs a local filesystem with working locks, never NFS/SMB.
 #
 # local-path's reclaim policy is Delete, so deleting this claim would delete

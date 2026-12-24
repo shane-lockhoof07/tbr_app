@@ -5,10 +5,11 @@ import { useRoute, useRouter } from 'vue-router'
 import BookDialog from '../components/BookDialog.vue'
 import BookGrid from '../components/BookGrid.vue'
 import BookList from '../components/BookList.vue'
-import SeriesSections from '../components/SeriesSections.vue'
+import ReadingShelf from '../components/ReadingShelf.vue'
 import SideBar from '../components/SideBar.vue'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
+import { GROUPINGS } from '../utils/shelves'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -63,7 +64,19 @@ const subheading = computed(() =>
 // clears recycled item views left over from a differently-sized list.
 const viewKey = computed(
   () =>
-    `${store.shelf}|${store.sortKey}|${store.needsReviewOnly}|${store.searchQuery}`
+    `${store.shelf}|${store.grouping}|${store.sortKey}|${store.needsReviewOnly}|${store.searchQuery}`
+)
+
+// The bookcase proper, as opposed to the list and the empty states.
+const showBookcase = computed(
+  () => !store.error && store.loaded && !store.isEmpty && store.viewMode === 'grid'
+)
+
+// Someone else's library only gets a reading shelf if they use theirs.
+const showReadingShelf = computed(
+  () =>
+    store.hasReadingShelf &&
+    (auth.canEdit || store.reading.length > 0 || store.upNext.length > 0)
 )
 
 onMounted(() => {
@@ -97,28 +110,23 @@ function closeBook() {
   router.replace({ query })
 }
 
-// Shelf actions. Toggling read or listened moves a book between shelves, so the
-// store refetches; the error surfaces in the same banner as a failed load.
-async function toggleRead(book) {
-  try {
-    await store.updateBook(book.id, { is_read: !book.is_read })
-  } catch (e) {
-    store.error = e.message
-  }
+// Everything that can be done to a book from the shelves or the list (see
+// BookActions). Finishing or starting one moves it, so the store updates what
+// is shown; an error surfaces in the same banner as a failed load.
+const actions = {
+  'toggle-read': (book) => store.updateBook(book.id, { is_read: !book.is_read }),
+  'toggle-listened': (book) => store.updateBook(book.id, { is_listened: !book.is_listened }),
+  place: (book, place) => store.placeBook(book.id, place),
+  move: (book, delta) => store.moveInQueue(book.id, delta),
+  remove: (book) => {
+    if (!confirm(`Remove “${book.title}”? This cannot be undone.`)) return
+    return store.deleteBook(book.id)
+  },
 }
 
-async function toggleListened(book) {
+async function onAction(book, name, value) {
   try {
-    await store.updateBook(book.id, { is_listened: !book.is_listened })
-  } catch (e) {
-    store.error = e.message
-  }
-}
-
-async function removeBook(book) {
-  if (!confirm(`Remove “${book.title}”? This cannot be undone.`)) return
-  try {
-    await store.deleteBook(book.id)
+    await actions[name](book, value)
   } catch (e) {
     store.error = e.message
   }
@@ -134,7 +142,8 @@ async function withScrollReset(action) {
 }
 
 const setSort = (event) => withScrollReset(() => store.setSortKey(event.target.value))
-const toggleGrouping = () => withScrollReset(() => store.toggleGroupBySeries())
+const setGrouping = (event) =>
+  withScrollReset(() => store.setGrouping(event.target.value))
 const toggleNeedsReview = () =>
   withScrollReset(() => store.setNeedsReviewOnly(!store.needsReviewOnly))
 
@@ -163,7 +172,7 @@ function clearSearch() {
       <header class="flex-shrink-0 case-cornice px-5 pt-4 pb-3">
         <div class="flex items-start justify-between gap-4">
           <div class="min-w-0">
-            <h1 class="text-2xl font-bold leading-tight" style="color: var(--ink)">
+            <h1 class="font-display text-2xl sm:text-3xl font-medium leading-tight" style="color: var(--ink)">
               {{ heading }}
               <span
                 v-if="store.loaded"
@@ -173,12 +182,11 @@ function clearSearch() {
                 {{ store.shelfCount }}
               </span>
             </h1>
-            <p class="text-sm mt-0.5" style="color: var(--ink-soft)">{{ subheading }}</p>
+            <p class="hidden sm:block text-sm mt-0.5" style="color: var(--ink-soft)">{{ subheading }}</p>
           </div>
           <button
             v-if="auth.canEdit"
-            class="flex-shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors border"
-            style="background: var(--panel-strong); border-color: var(--edge); color: var(--ink)"
+            class="add-button flex-shrink-0 px-4 py-2 rounded-lg text-sm font-semibold transition-colors"
             @click="router.push('/search')"
           >
             + Add Book
@@ -215,8 +223,9 @@ function clearSearch() {
           </div>
 
           <label class="flex items-center gap-1.5 text-sm" style="color: var(--ink-soft)">
-            Sort
+            <span class="hidden sm:inline">Sort</span>
             <select
+              aria-label="Sort"
               :value="store.sortKey"
               class="px-2.5 py-2 rounded-lg text-sm border focus:outline-none focus:ring-2 focus:ring-amber-300/40"
               style="background: var(--panel); border-color: var(--edge); color: var(--ink)"
@@ -246,19 +255,25 @@ function clearSearch() {
             </button>
           </div>
 
-          <button
-            :class="[
-              'px-3 py-2 rounded-lg text-sm font-medium border transition-colors',
-            ]"
-            :style="{
-              background: store.groupBySeries ? 'var(--panel-strong)' : 'var(--panel)',
-              borderColor: 'var(--edge)',
-              color: 'var(--ink)',
-            }"
-            @click="toggleGrouping"
+          <!-- Shelf labels; the list has none. -->
+          <label
+            v-if="store.viewMode === 'grid'"
+            class="flex items-center gap-1.5 text-sm"
+            style="color: var(--ink-soft)"
           >
-            {{ store.groupBySeries ? '✓ ' : '' }}Group by series
-          </button>
+            <span class="hidden sm:inline">Shelves</span>
+            <select
+              aria-label="Shelves"
+              :value="store.grouping"
+              class="px-2.5 py-2 rounded-lg text-sm border focus:outline-none focus:ring-2 focus:ring-amber-300/40"
+              style="background: var(--panel); border-color: var(--edge); color: var(--ink)"
+              @change="setGrouping"
+            >
+              <option v-for="g in GROUPINGS" :key="g.value" :value="g.value">
+                {{ g.label }}
+              </option>
+            </select>
+          </label>
 
           <button
             v-if="store.counts.needs_review > 0 || store.needsReviewOnly"
@@ -278,7 +293,11 @@ function clearSearch() {
         </div>
       </header>
 
-      <main ref="contentRef" class="flex-1 min-h-0 overflow-hidden flex flex-col px-5 py-4">
+      <main
+        ref="contentRef"
+        class="flex-1 min-h-0 overflow-hidden flex flex-col"
+        :class="showBookcase ? 'oak-frame pt-3.5 px-2 sm:px-3.5' : 'px-5 py-4'"
+      >
         <div v-if="store.error" class="text-center py-12">
           <p class="font-medium text-red-300">{{ store.error }}</p>
           <button
@@ -314,9 +333,9 @@ function clearSearch() {
               </template>
             </p>
             <p v-else class="mb-6 text-sm" style="color: var(--ink-soft)">
-              Search for a book to get started. Screenshots shared to your
-              <span class="font-medium">TBR Inbox</span> album in Immich will be added
-              here automatically.
+              Search for a book, or add a photo of a cover, a shelf or a list.
+              If you connect Immich, screenshots in your
+              <span class="font-medium">TBR Inbox</span> album are added automatically.
             </p>
             <button
               v-if="auth.canEdit"
@@ -324,7 +343,7 @@ function clearSearch() {
               style="background: var(--panel-strong); border-color: var(--edge); color: var(--ink)"
               @click="router.push('/search')"
             >
-              Search for a book
+              Add a book
             </button>
           </div>
         </div>
@@ -352,36 +371,35 @@ function clearSearch() {
              set changes identity. RecycleScroller pools and reuses item views,
              and when a list shrinks sharply (275 results down to 3 on a search)
              it can leave recycled nodes from the previous list in the DOM. -->
-        <SeriesSections
-          v-else-if="store.groupBySeries"
-          :key="`series-${viewKey}`"
-          :series="store.seriesGroups"
-          :standalone="store.standalone"
-          @select="openBook"
-          @toggle-read="toggleRead"
-          @toggle-listened="toggleListened"
-          @remove="removeBook"
-        />
         <BookGrid
           v-else-if="store.viewMode === 'grid'"
           ref="gridRef"
           :key="`grid-${viewKey}`"
-          :books="store.filteredBooks"
+          :books="store.shelved"
+          :grouping="store.grouping"
           :container-width="contentWidth"
           @select="openBook"
-          @toggle-read="toggleRead"
-          @toggle-listened="toggleListened"
-          @remove="removeBook"
-        />
+          @action="onAction"
+        >
+          <template #top="{ geometry }">
+            <ReadingShelf
+              v-if="showReadingShelf"
+              :reading="store.reading"
+              :next="store.upNext"
+              :geometry="geometry"
+              :can-edit="auth.canEdit"
+              @select="openBook"
+              @action="onAction"
+            />
+          </template>
+        </BookGrid>
         <BookList
           v-else
           ref="listRef"
           :key="`list-${viewKey}`"
           :books="store.filteredBooks"
           @select="openBook"
-          @toggle-read="toggleRead"
-          @toggle-listened="toggleListened"
-          @remove="removeBook"
+          @action="onAction"
         />
       </main>
     </div>

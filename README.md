@@ -1,7 +1,7 @@
 # TBR
 
 A self-hosted "to be read" list that fills itself. Screenshot a book recommendation on your
-phone, drop it in a photo album, and the books in it appear on your shelf: read by a fast
+phone, drop it in a photo album or upload it, and the books in it appear on your shelf: read by a fast
 vision model right away, then re-read overnight by a stronger one that corrects the first
 pass.
 
@@ -12,10 +12,14 @@ own library, who can share read-only with each other.
 
 ## What it does
 
-- **Shelves:** To Be Read and My Library, with search, sorting, series grouping, ratings and
-  read/listened tracking. Covers and metadata come from Open Library.
+- **Shelves:** To Be Read and My Library, arranged by genre or series, with search, sorting,
+  ratings and read/listened tracking. Covers and metadata come from Open Library.
+- **Reading now and Up next:** the top shelf holds the books you are reading and the ones you
+  plan to read after them, in your order.
 - **Screenshots become books:** the app watches an album in your [Immich](https://immich.app)
   photo library. Each new screenshot goes to a vision model, which lists the books in it.
+- **Or add a photo directly:** take or choose a photo of a cover, a shelf or a list under
+  **Add Book**. It works the same way, without Immich.
 - **Fast now, better overnight:** a fast model adds books immediately. Overnight, a strong
   model re-reads the same screenshot and reconciles the two readings. It fixes misreads,
   adds books the fast pass missed, and flags ones it invented. It never edits a book you've
@@ -39,6 +43,7 @@ and belong to their publishers.
 ```mermaid
 flowchart LR
     phone[Phone] -->|screenshot| immich[(Immich)]
+    phone -->|photo upload| web
     browser[Browser / iOS shell] --> ingress[Ingress] --> web[nginx + Vue SPA]
     web -->|/tbr/api| api[FastAPI]
     api -->|poll album| immich
@@ -76,8 +81,8 @@ Open <http://localhost:8090/tbr/>. The sign-in page lists the demo accounts.
 2. `docker compose up -d` (add `--build` to run this checkout instead of a release)
 3. Create the first admin:
    `docker compose exec api python -m app.cli create-admin --username you --display-name "You"`
-4. Sign in. Add an AI provider under **Administration › AI** and connect Immich under
-   **Account**.
+4. Sign in and add an AI provider under **Administration › AI**. To have screenshots read from
+   an album, connect Immich under **Account**.
 
 To deploy on Kubernetes, see [deploy/README.md](deploy/README.md).
 
@@ -118,6 +123,7 @@ pytest                      # ~200 tests, no network or keys needed
 
 # Frontend, with hot reload (proxies /api to the API on :8091)
 cd app && npm ci && npm run dev
+npm test                    # shelf layout and title tests
 ```
 
 `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build` runs the API with

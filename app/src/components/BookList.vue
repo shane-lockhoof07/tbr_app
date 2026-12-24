@@ -11,7 +11,7 @@ defineProps({
   books: { type: Array, required: true },
 })
 
-const emit = defineEmits(['select', 'toggle-read', 'toggle-listened', 'remove'])
+const emit = defineEmits(['select', 'action'])
 
 const scroller = ref(null)
 
@@ -79,6 +79,18 @@ defineExpose({
                 New
               </span>
               <span
+                v-if="item.reading_since"
+                class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-800 text-red-50"
+              >
+                Reading now
+              </span>
+              <span
+                v-else-if="item.queue_position !== null && item.queue_position !== undefined"
+                class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-300/25 text-amber-100"
+              >
+                Up next
+              </span>
+              <span
                 v-if="item.is_read"
                 class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-green-400/20 text-green-200"
               >
@@ -99,9 +111,7 @@ defineExpose({
           >
             <BookActions
               :book="item"
-              @toggle-read="emit('toggle-read', item)"
-              @toggle-listened="emit('toggle-listened', item)"
-              @remove="emit('remove', item)"
+              @action="(name, value) => emit('action', item, name, value)"
             />
           </div>
         </div>

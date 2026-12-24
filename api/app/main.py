@@ -10,7 +10,7 @@ from app.config import settings
 from app import demo, logscrub
 from app.auth import ratelimit
 from app.auth.sessions import client_ip
-from app.routes import admin, ai_admin, auth, books, immich, me, search, shares
+from app.routes import admin, ai_admin, auth, books, immich, me, search, shares, uploads
 from app.services import ingest, jobs, refine  # noqa: F401 (refine registers its job)
 
 logging.basicConfig(
@@ -165,6 +165,7 @@ app.include_router(shares.router)
 app.include_router(books.router)
 app.include_router(search.router)
 app.include_router(immich.router)
+app.include_router(uploads.router)
 
 
 @app.get("/api/health")

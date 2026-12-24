@@ -3,6 +3,7 @@ import { onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import BookCover from '../components/BookCover.vue'
+import PhotoUpload from '../components/PhotoUpload.vue'
 import api from '../services/api'
 import { displayTitle } from '../utils/title'
 
@@ -139,7 +140,7 @@ onUnmounted(() => clearTimeout(timer))
 
       <h1 class="text-2xl font-bold mb-1" style="color: var(--ink)">Add a book</h1>
       <p class="text-sm mb-4" style="color: var(--ink-soft)">
-        Search by title, author, or ISBN.
+        Search by title, author, or ISBN, or add books from a photo.
       </p>
 
       <div class="relative">
@@ -160,6 +161,9 @@ onUnmounted(() => clearTimeout(timer))
           searching…
         </span>
       </div>
+
+      <!-- Out of the way while searching, but never lost: it lists its photos. -->
+      <PhotoUpload v-show="!query.trim()" class="mt-6" />
 
       <p v-if="error" class="mt-3 text-sm text-red-300">{{ error }}</p>
 

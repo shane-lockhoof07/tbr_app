@@ -2,6 +2,9 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import router from './router'
 import { installUnauthorizedHandler } from './stores/auth'
+// Imported here, not from style.css: Tailwind inlines CSS imports and would
+// lose the paths to the font files.
+import '@fontsource-variable/newsreader'
 import './style.css'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import App from './App.vue'

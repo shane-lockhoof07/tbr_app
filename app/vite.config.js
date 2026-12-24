@@ -23,8 +23,8 @@ export default defineConfig(({ command }) => ({
         orientation: 'portrait',
         // Matches the bookcase, so the status bar and splash blend in rather
         // than framing the app in white.
-        background_color: '#3a2415',
-        theme_color: '#3a2415',
+        background_color: '#4a2c12',
+        theme_color: '#4a2c12',
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
@@ -37,7 +37,7 @@ export default defineConfig(({ command }) => ({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,jpg,ico,woff2}'],
         // The API must never be served from cache: a stale shelf is worse than
         // an error, because it looks correct.
         navigateFallbackDenylist: [/^\/tbr\/api\//, /^\/api\//],

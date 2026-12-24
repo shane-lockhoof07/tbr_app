@@ -1,3 +1,4 @@
+import asyncio
 import time
 from typing import Literal
 
@@ -16,7 +17,7 @@ from app.models.user import User
 from app.models.work import Extraction, LabelKind
 from app.schemas import BookOut
 from app.services import immich as immich_client
-from app.services import immich_connections, ingest, labels
+from app.services import immich_connections, ingest, labels, uploads
 from app.services.dedupe import find_duplicate
 
 router = APIRouter(prefix="/api/immich", tags=["immich"])
@@ -189,7 +190,7 @@ async def add_missed_book(
         owner_id=user.id,
         title=body.title.strip(),
         authors=authors,
-        source="immich",
+        source=uploads.SOURCE if uploads.is_upload(record) else "immich",
         immich_asset_id=asset_id,
         locked_at=now,
         reviewed_at=now,
@@ -218,6 +219,15 @@ async def asset_thumbnail(
     if not await access.asset_visible(session, user, asset_id):
         raise HTTPException(status_code=404, detail="Not found")
     record = await session.get(ImmichAsset, asset_id)
+    # The original never changes, so it can be cached hard.
+    cached = {"Cache-Control": "private, max-age=86400"}
+    if uploads.is_upload(record):
+        await session.commit()
+        try:
+            data = await asyncio.to_thread(uploads.load, asset_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Not found") from exc
+        return Response(content=data, media_type="image/jpeg", headers=cached)
     owner_id = record.owner_id if record else None
     if owner_id is None:
         owner_id = (
@@ -236,9 +246,4 @@ async def asset_thumbnail(
     except immich_client.ImmichUnavailable as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    return Response(
-        content=data,
-        media_type="image/jpeg",
-        # The original never changes, so it can be cached hard.
-        headers={"Cache-Control": "private, max-age=86400"},
-    )
+    return Response(content=data, media_type="image/jpeg", headers=cached)

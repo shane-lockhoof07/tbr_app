@@ -22,8 +22,8 @@ function switchLibrary(id) {
 }
 
 const shelves = [
-  { key: 'tbr', label: 'To Be Read', icon: '📚', countKey: 'unread' },
-  { key: 'library', label: 'My Library', icon: '📖', countKey: 'read' },
+  { key: 'tbr', label: 'To Be Read', icon: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A.5.5 0 0 0 4.5 21H20v-3', countKey: 'unread' },
+  { key: 'library', label: 'My Library', icon: 'M20 6 9 17l-5-5', countKey: 'read' },
 ]
 </script>
 
@@ -51,7 +51,7 @@ const shelves = [
       </button>
       <span
         v-if="store.sidebarOpen"
-        class="font-semibold truncate"
+        class="font-display text-xl font-semibold truncate"
         style="color: var(--ink)"
       >
         {{ libraryLabel }}
@@ -65,21 +65,19 @@ const shelves = [
         type="button"
         :class="[
           'w-full flex items-center gap-3 rounded-lg px-2.5 py-2.5 transition-colors text-left',
-          store.shelf === item.key ? 'font-semibold' : 'hover:bg-black/20',
+          store.shelf === item.key ? 'brass-button font-semibold' : 'hover:bg-black/20',
         ]"
-        :style="{
-          color: 'var(--ink)',
-          background: store.shelf === item.key ? 'rgba(0, 0, 0, 0.32)' : 'transparent',
-          boxShadow:
-            store.shelf === item.key ? 'inset 0 1px 3px rgba(0, 0, 0, 0.5)' : 'none',
-        }"
+        :aria-current="store.shelf === item.key ? 'page' : undefined"
         :title="store.sidebarOpen ? undefined : item.label"
         @click="store.setShelf(item.key)"
       >
-        <span class="text-lg leading-none flex-shrink-0">{{ item.icon }}</span>
+        <svg class="w-[18px] h-[18px] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="item.icon" /></svg>
         <template v-if="store.sidebarOpen">
           <span class="flex-1 truncate text-sm">{{ item.label }}</span>
-          <span class="text-xs tabular-nums" style="color: var(--ink-soft)">
+          <span
+            class="text-xs tabular-nums"
+            :style="store.shelf === item.key ? undefined : { color: 'var(--ink-soft)' }"
+          >
             {{ store.counts[item.countKey] }}
           </span>
         </template>
@@ -116,7 +114,7 @@ const shelves = [
         :title="store.sidebarOpen ? undefined : 'Administration'"
         @click="router.push('/admin')"
       >
-        <span class="text-lg leading-none flex-shrink-0">🛡️</span>
+        <svg class="w-[18px] h-[18px] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.500 9.500 4.400-1.600 7.500-4.900 7.500-9.500V6z" /></svg>
         <span v-if="store.sidebarOpen" class="truncate">Administration</span>
       </button>
       <button
@@ -126,7 +124,7 @@ const shelves = [
         :title="store.sidebarOpen ? undefined : 'Account'"
         @click="router.push('/account')"
       >
-        <span class="text-lg leading-none flex-shrink-0">👤</span>
+        <svg class="w-[18px] h-[18px] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.600-6 8-6s8 2 8 6" /></svg>
         <span v-if="store.sidebarOpen" class="truncate">{{ auth.user?.display_name }}</span>
       </button>
     </nav>

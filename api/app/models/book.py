@@ -69,6 +69,11 @@ class Book(Base):
     )
     date_read: Mapped[datetime | None] = mapped_column(UTCDateTime)
     date_listened: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # The reading shelf. A book is on at most one of: being read (reading_since
+    # set), up next (queue_position set), or neither. Finishing a book clears
+    # both. Positions only order the queue; gaps are fine.
+    reading_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    queue_position: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(
         String(32), nullable=False, default="manual", server_default=text("'manual'")
     )
