@@ -9,6 +9,7 @@ import ReadingShelf from '../components/ReadingShelf.vue'
 import SideBar from '../components/SideBar.vue'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
+import { askConfirm } from '../utils/confirm'
 import { GROUPINGS } from '../utils/shelves'
 
 const auth = useAuthStore()
@@ -118,8 +119,13 @@ const actions = {
   'toggle-listened': (book) => store.updateBook(book.id, { is_listened: !book.is_listened }),
   place: (book, place) => store.placeBook(book.id, place),
   move: (book, delta) => store.moveInQueue(book.id, delta),
-  remove: (book) => {
-    if (!confirm(`Remove “${book.title}”? This cannot be undone.`)) return
+  remove: async (book) => {
+    const sure = await askConfirm({
+      title: `Remove “${book.title}”?`,
+      detail: 'This cannot be undone.',
+      action: 'Remove',
+    })
+    if (!sure) return
     return store.deleteBook(book.id)
   },
 }
