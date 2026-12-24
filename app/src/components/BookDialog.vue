@@ -6,6 +6,7 @@ import BookCover from './BookCover.vue'
 import RatingInput from './RatingInput.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import api from '../services/api'
+import { askConfirm } from '../utils/confirm'
 import { coverRect, liftedBookId } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import { useAuthStore } from '../stores/auth'
@@ -468,9 +469,15 @@ async function onAction(name, value) {
 }
 
 async function remove() {
-  if (!confirm(`Remove “${shown.value}”? This cannot be undone.`)) return
+  const { id } = book.value
+  const sure = await askConfirm({
+    title: `Remove “${shown.value}”?`,
+    detail: 'This cannot be undone.',
+    action: 'Remove',
+  })
+  if (!sure) return
   try {
-    await api.deleteBook(book.value.id)
+    await api.deleteBook(id)
     emit('changed')
     emit('close')
   } catch (e) {

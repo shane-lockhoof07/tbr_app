@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
+import { askConfirm } from '../utils/confirm'
 
 const auth = useAuthStore()
 
@@ -102,12 +103,20 @@ async function act(fn) {
 
 const confirmBook = () => act(async () => emit('confirmed', await api.markReviewed(props.book.id)))
 
-const notInImage = () =>
+// Asked before act(), which disables the button: focus could not return to it.
+async function notInImage() {
+  const { id, title } = props.book
+  const sure = await askConfirm({
+    title: `Remove “${title}”?`,
+    detail: 'It will be noted that this book isn’t in the screenshot.',
+    action: 'Remove',
+  })
+  if (!sure) return
   act(async () => {
-    if (!confirm(`Remove “${props.book.title}”? It will be noted that this book isn’t in the screenshot.`)) return
-    await api.deleteBook(props.book.id, { reason: 'not_in_image' })
+    await api.deleteBook(id, { reason: 'not_in_image' })
     emit('removed')
   })
+}
 
 const suggestion = (action) =>
   act(async () => emit('updated', await api.resolveSuggestion(props.book.id, action)))

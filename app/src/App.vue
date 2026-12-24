@@ -2,6 +2,7 @@
 // Preferences are loaded by the books store from localStorage on creation.
 import { onMounted, ref } from 'vue'
 
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import api from './services/api'
 
 const demo = ref(false)
@@ -29,5 +30,6 @@ onMounted(async () => {
     <div class="flex-1 min-h-0">
       <router-view />
     </div>
+    <ConfirmDialog />
   </div>
 </template>
