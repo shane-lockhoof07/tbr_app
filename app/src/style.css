@@ -193,6 +193,15 @@ body {
   background: linear-gradient(#f7e2ab, #d8b364);
 }
 
+/* The bars in Reading wrapped; quiet for the years not being shown. */
+.wrapped-bar {
+  background: #d3ae5e;
+}
+
+.wrapped-bar.is-quiet {
+  background: #94703c;
+}
+
 /* ---------------------------------------------------------------------------
    Books
    ------------------------------------------------------------------------- */

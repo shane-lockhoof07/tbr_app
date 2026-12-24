@@ -1,5 +1,7 @@
 """The public demo: what it builds, what it refuses, and that it costs nothing."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import select
 
@@ -66,6 +68,13 @@ async def test_the_reading_shelf_is_stocked(world):
     books = (await world["reader"].get("/api/books")).json()["books"]
     assert sum(b["reading_since"] is not None for b in books) == 2
     assert sum(b["queue_position"] is not None for b in books) == 4
+
+
+def test_no_demo_book_was_finished_in_the_future():
+    now = datetime.now(timezone.utc)
+    for seed in range(20):
+        books = demo.shelf_books(demo.SHELF, None, seed=seed)
+        assert all(b.date_read <= now + timedelta(minutes=1) for b in books if b.is_read)
 
 
 async def test_login_page_info(world):

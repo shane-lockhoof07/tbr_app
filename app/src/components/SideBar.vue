@@ -82,6 +82,15 @@ const shelves = [
           </span>
         </template>
       </button>
+      <button
+        type="button"
+        class="w-full flex items-center gap-3 rounded-lg px-2.5 py-2.5 hover:bg-black/20 transition-colors text-left"
+        :title="store.sidebarOpen ? undefined : 'Reading wrapped'"
+        @click="router.push('/wrapped')"
+      >
+        <svg class="w-[18px] h-[18px] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21h16M6 17v-5M12 17V4M18 17V9" /></svg>
+        <span v-if="store.sidebarOpen" class="flex-1 truncate text-sm">Reading wrapped</span>
+      </button>
     </nav>
 
     <!-- Libraries: your own plus any shared with you (read-only). -->

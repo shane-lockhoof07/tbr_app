@@ -255,7 +255,8 @@ def shelf_books(rows, owner_id, *, seed: int) -> list:
             is_read=is_read,
             rating=round(rng.uniform(6, 10) * 2) / 2 if is_read and rng.random() < 0.8 else None,
             date_added=added,
-            date_read=added + timedelta(days=rng.randint(5, 90)) if is_read else None,
+            # Never in the future, or Reading wrapped shows a year yet to come.
+            date_read=min(now, added + timedelta(days=rng.randint(5, 90))) if is_read else None,
             source=rng.choice(["manual", "search", "immich"]),
         ))
     # A lived-in reading shelf: two on the go, a few lined up.

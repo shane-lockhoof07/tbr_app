@@ -16,6 +16,8 @@ own library, who can share read-only with each other.
   ratings and read/listened tracking. Covers and metadata come from Open Library.
 - **Reading now and Up next:** the top shelf holds the books you are reading and the ones you
   plan to read after them, in your order.
+- **Reading wrapped:** each year in books: how many, month by month, top genres, read or
+  listened, and your highest rated.
 - **Screenshots become books:** the app watches an album in your [Immich](https://immich.app)
   photo library. Each new screenshot goes to a vision model, which lists the books in it.
 - **Or add a photo directly:** take or choose a photo of a cover, a shelf or a list under
