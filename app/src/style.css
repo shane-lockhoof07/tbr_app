@@ -424,6 +424,87 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
+   Scrollbars: a brass handle, matching the nameplates. Only for a mouse or
+   trackpad: touch screens draw their own over the content, taking no room.
+   ------------------------------------------------------------------------- */
+
+@supports selector(::-webkit-scrollbar) {
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    /* The transparent border insets the handle; the clip keeps it unpainted. */
+    ::-webkit-scrollbar-thumb {
+      min-height: 48px;
+      border: 3px solid transparent;
+      border-radius: 7px;
+      background: #c39b4a padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover,
+    ::-webkit-scrollbar-thumb:active {
+      background-color: #f0d797;
+    }
+
+    /* The bookcase's bar runs in a groove down its right-hand post, so the
+       shelves end where the post begins. --post is that post: the side padding
+       of <main> in Home.vue. The gutter keeps it when nothing scrolls. */
+    .shelf-scroller {
+      --post: 8px;
+      margin-right: calc(-1 * var(--post));
+      scrollbar-gutter: stable;
+    }
+
+    .shelf-scroller::-webkit-scrollbar {
+      width: var(--post);
+    }
+
+    .shelf-scroller::-webkit-scrollbar-thumb {
+      border-width: 1px;
+    }
+
+    .oak-frame .shelf-scroller::-webkit-scrollbar-track {
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: rgba(45, 22, 6, 0.55) padding-box;
+    }
+
+    @media (min-width: 40rem) {
+      .shelf-scroller {
+        --post: 14px;
+      }
+
+      .shelf-scroller::-webkit-scrollbar-thumb,
+      .oak-frame .shelf-scroller::-webkit-scrollbar-track {
+        border-width: 3px;
+      }
+    }
+  }
+}
+
+/* Firefox can only colour its own. */
+@supports not selector(::-webkit-scrollbar) {
+  :root {
+    scrollbar-color: #c39b4a transparent;
+  }
+
+  * {
+    scrollbar-width: thin;
+  }
+
+  .oak-frame {
+    scrollbar-color: #5a3515 transparent;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Motion
    ------------------------------------------------------------------------- */
 
