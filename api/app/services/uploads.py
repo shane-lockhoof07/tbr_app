@@ -29,6 +29,18 @@ ALBUM_ID = "upload"
 SOURCE = "upload"  # books.source
 MAX_BYTES = 20 * 1024 * 1024
 
+# What went wrong, as something the person can act on.
+FAILURES = {
+    "not_configured": "No AI model is set up to read photos yet. An admin can add one under Administration › AI.",
+    "spend_limit": "Your AI limit for this month is used up. An admin can raise it.",
+    "refused": "The model declined to read that photo.",
+    "queue_busy": "The local AI is busy or still waking up. Try again in a few minutes.",
+}
+
+
+def failure_message(error_class: str | None) -> str:
+    return FAILURES.get(error_class, "The photo couldn't be read. Try again, or check the AI settings.")
+
 
 def is_upload(record: ImmichAsset | None) -> bool:
     return record is not None and record.album_id == ALBUM_ID

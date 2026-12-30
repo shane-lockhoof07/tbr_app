@@ -157,9 +157,9 @@ export const api = {
   },
 
   /**
-   * Read a photo and add the books in it. Answers when it has been read, which
-   * can take minutes if a local model has to wake up.
-   * @returns {Promise<{status: 'added'|'duplicate'|'waiting', books, already_owned}>}
+   * Send a photo, to have the books in it added. Answers once it is saved; the
+   * server reads it in its own time, and listPhotos() says how that is going.
+   * @returns {Promise<{status: 'waiting'|'duplicate', books}>}
    */
   uploadPhoto(file) {
     return request('/uploads', {
@@ -167,6 +167,11 @@ export const api = {
       body: file,
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
     })
+  },
+
+  /** Your photos still to be read, from any device, and those just read. */
+  listPhotos() {
+    return request('/uploads')
   },
 
   /** Search the metadata provider for books to add. */

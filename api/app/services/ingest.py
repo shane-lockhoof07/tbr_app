@@ -22,8 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -196,45 +195,70 @@ async def process_asset(
         return await _not_read(session, asset.id, exc), 0, 0
 
 
-# Uploads being read right now, so one is never read twice at once (sent
-# again, or picked up by the poller). In memory: the API is one process.
-_uploads_in_progress: set[str] = set()
+# Uploaded photos are read one at a time, in the order they came: each is a
+# model call, and a spending limit should stop the next one rather than race it.
+# In memory: the API is one process.
+_reading_uploads = asyncio.Lock()
+_uploads_arrived = False
+# asyncio keeps only weak references to tasks, so hold them until they finish.
+_upload_tasks: set[asyncio.Task] = set()
 
 
-@contextmanager
-def claim_upload(asset_id: str) -> Iterator[bool]:
-    """Hold this around process_upload. Yields False if someone else has it."""
-    if asset_id in _uploads_in_progress:
-        yield False
-        return
-    _uploads_in_progress.add(asset_id)
+def wake_upload_reader() -> None:
+    """Read waiting uploads now, in the background, rather than at the next poll.
+
+    Call it after the photo's row is committed.
+    """
+    global _uploads_arrived
+    _uploads_arrived = True
+    task = asyncio.create_task(_read_arrived_uploads())
+    _upload_tasks.add(task)
+    task.add_done_callback(_upload_tasks.discard)
+
+
+async def _read_arrived_uploads() -> None:
+    global _uploads_arrived
     try:
-        yield True
-    finally:
-        _uploads_in_progress.discard(asset_id)
+        async with _reading_uploads:
+            # A pass that began after this photo arrived has already had it.
+            if not _uploads_arrived:
+                return
+            _uploads_arrived = False
+            await _read_waiting_uploads()
+    except Exception:
+        log.exception("ingest: could not read waiting uploads")
 
 
-async def process_upload(session: AsyncSession, owner_id, asset_id: str) -> tuple[str, int, int]:
-    """Read a saved upload. Returns (status, books_added, duplicates).
+async def process_upload(session: AsyncSession, owner_id, asset_id: str) -> str:
+    """Read a saved upload. Returns its new status.
 
-    Unlike a screenshot from an album, someone is waiting for the answer: a
-    failure is recorded and then raised. A busy queue is not a failure; the
-    poller comes back for it. The caller holds claim_upload.
+    Nobody is holding a request open for the answer, so every failure is
+    recorded, in words for the person who sent the photo. A busy queue is not
+    a failure: the poller comes back for it, if there is one.
     """
     try:
         record = await _start(session, owner_id, asset_id, uploads.ALBUM_ID)
-        return await _read(
+        status, _, _ = await _read(
             session, record, lambda: asyncio.to_thread(uploads.load, asset_id), source=uploads.SOURCE
         )
-    except extract.ExtractionUnavailable as exc:
-        status = await _not_read(session, asset_id, exc)
-        if status != WAITING:
-            raise
-        return status, 0, 0
+        return status
+    except Exception as exc:  # noqa: BLE001 - one bad photo must not hold up the rest
+        if not isinstance(exc, extract.ExtractionUnavailable):
+            log.exception("upload %s: unexpected error", asset_id)
+        return await _not_read(
+            session, asset_id, exc,
+            message=uploads.failure_message(getattr(exc, "error_class", None)),
+            may_wait=settings.ingest_enabled,
+        )
 
 
 async def read_waiting_uploads() -> None:
     """Uploads the local AI queue had no time for, or a restart cut off."""
+    async with _reading_uploads:
+        await _read_waiting_uploads()
+
+
+async def _read_waiting_uploads() -> None:
     async with SessionLocal() as session:
         rows = await session.execute(
             select(ImmichAsset.asset_id, ImmichAsset.owner_id)
@@ -244,17 +268,7 @@ async def read_waiting_uploads() -> None:
         waiting = rows.all()
         await session.commit()
         for asset_id, owner_id in waiting:
-            try:
-                with claim_upload(asset_id) as mine:
-                    if not mine:
-                        continue
-                    status, _, _ = await process_upload(session, owner_id, asset_id)
-            except extract.ExtractionUnavailable:
-                continue  # recorded as failed
-            except FileNotFoundError as exc:
-                await _not_read(session, asset_id, exc)
-                continue
-            if status == WAITING:
+            if await process_upload(session, owner_id, asset_id) == WAITING:
                 return  # the rest would wait on the same queue
 
 
@@ -272,14 +286,24 @@ async def _start(session: AsyncSession, owner_id, asset_id: str, album_id: str) 
     return record
 
 
-async def _not_read(session: AsyncSession, asset_id: str, exc: Exception) -> str:
+async def _not_read(
+    session: AsyncSession,
+    asset_id: str,
+    exc: Exception,
+    *,
+    message: str | None = None,
+    may_wait: bool = True,
+) -> str:
     """Record why an image was not read. Returns its new status."""
-    status = WAITING if getattr(exc, "error_class", None) == "queue_busy" else "failed"
+    busy = getattr(exc, "error_class", None) == "queue_busy"
+    status = WAITING if busy and may_wait else "failed"
     await session.rollback()
     record = await session.get(ImmichAsset, asset_id)
     if record is not None:
         record.status = status
-        record.error = str(exc)[:500]
+        record.error = (message or str(exc))[:500]
+        if status == "failed":
+            record.processed_at = datetime.now(timezone.utc)
     await session.commit()
     log.warning("asset %s %s: %s", asset_id, status, exc)
     return status
@@ -467,6 +491,15 @@ async def recover_interrupted() -> int:
     return result.rowcount or 0
 
 
+async def resume_uploads() -> None:
+    """At startup without the poller: read the uploads a restart cut off."""
+    try:
+        await recover_interrupted()
+        await read_waiting_uploads()
+    except Exception:
+        log.exception("ingest: could not resume interrupted uploads")
+
+
 async def poll_forever() -> None:
     """Background loop, started with the app.
 
@@ -495,4 +528,4 @@ async def poll_forever() -> None:
         await asyncio.sleep(interval)
 
 
-__all__ = ["SyncReport", "claim_upload", "poll_forever", "process_asset", "process_upload", "sync_once"]
+__all__ = ["SyncReport", "poll_forever", "process_asset", "process_upload", "sync_once", "wake_upload_reader"]
