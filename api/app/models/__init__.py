@@ -1,3 +1,3 @@
 """Importing this package registers every table on Base.metadata."""
 
-from app.models import ai, book, user, work  # noqa: F401
+from app.models import ai, book, library, user, work  # noqa: F401

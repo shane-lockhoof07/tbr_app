@@ -299,6 +299,82 @@ export const api = {
   testMyImmich() {
     return request('/me/immich/test', { method: 'POST' })
   },
+  /** Your keys for the apps books are read in. Write-only, like Immich's. */
+  myReaders() {
+    return request('/me/readers')
+  },
+  saveReader(app, apiKey) {
+    return request(`/me/readers/${app}`, { method: 'PUT', body: JSON.stringify({ api_key: apiKey }) })
+  },
+  deleteReader(app) {
+    return request(`/me/readers/${app}`, { method: 'DELETE' })
+  },
+
+  /** The private link for an old e-reader. Its secret is only in the answer to making it. */
+  ereaderLink() {
+    return request('/me/ereader-link')
+  },
+  makeEreaderLink() {
+    return request('/me/ereader-link', { method: 'POST' })
+  },
+  deleteEreaderLink() {
+    return request('/me/ereader-link', { method: 'DELETE' })
+  },
+
+  // --- Digital library ---
+  /** Which books have, or could have, a download; and which to ask about. */
+  library() {
+    return request('/library')
+  },
+  downloads() {
+    return request('/library/items')
+  },
+  bookLibrary(bookId) {
+    return request(`/library/books/${bookId}`)
+  },
+  getDownload(bookId, kind, sourceId) {
+    return request(`/library/books/${bookId}/items`, {
+      method: 'POST',
+      body: JSON.stringify({ kind, source_id: sourceId }),
+    })
+  },
+  /** Announce files you own; the same ones again continue where they stopped. */
+  startUpload(bookId, kind, files) {
+    return request(`/library/books/${bookId}/upload`, {
+      method: 'POST',
+      body: JSON.stringify({ kind, files: files.map((f) => ({ name: f.name, size: f.size })) }),
+    })
+  },
+  sendPiece(itemId, number, offset, piece) {
+    return request(`/library/uploads/${itemId}/${number}${toQuery({ offset })}`, {
+      method: 'PUT',
+      body: piece,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    })
+  },
+  answerMatch(bookId, kind, sourceId, same) {
+    return request(`/library/books/${bookId}/match`, {
+      method: 'POST',
+      body: JSON.stringify({ kind, source_id: sourceId, same }),
+    })
+  },
+  keepDownload(bookId) {
+    return request(`/library/books/${bookId}/keep`, { method: 'POST' })
+  },
+  /** Answers 409 when somebody else is partway through it. */
+  removeDownload(itemId, { anyway } = {}) {
+    return request(`/library/items/${itemId}${toQuery({ anyway })}`, { method: 'DELETE' })
+  },
+  sampleEbook(bookId, sourceId) {
+    return request(`/library/books/${bookId}/sample/ebook/${sourceId}`)
+  },
+  sampleAudioUrl(bookId, sourceId) {
+    return `${BASE}/library/books/${bookId}/sample/audiobook/${sourceId}`
+  },
+  downloadUrl(bookId, itemId) {
+    return `${BASE}/library/books/${bookId}/items/${itemId}/file`
+  },
+
   myAiUsage() {
     return request('/me/ai-usage')
   },

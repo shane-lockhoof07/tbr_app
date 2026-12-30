@@ -30,6 +30,7 @@ from app.schemas import (
 )
 from app.services import labels
 from app.services.dedupe import find_duplicate
+from app.services.library import shelf
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -301,6 +302,7 @@ async def update_book(
         updates["reading_since"] = None
         updates["queue_position"] = None
 
+    just_finished = any(updates.get(f) and not getattr(book, f) for f in ("is_read", "is_listened"))
     before = labels.value(book.title, book.authors)
     for key, value in updates.items():
         setattr(book, key, value)
@@ -309,6 +311,8 @@ async def update_book(
     book.locked_at = book.locked_at or now
     if "title" in updates or "authors" in updates:
         await labels.on_edit(session, book, user.id, before)
+    if just_finished:
+        await shelf.on_finished(session, book)
 
     await session.commit()
     await session.refresh(book)

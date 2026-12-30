@@ -10,8 +10,9 @@ from app.config import settings
 from app import demo, logscrub
 from app.auth import ratelimit
 from app.auth.sessions import client_ip
-from app.routes import admin, ai_admin, auth, books, immich, me, search, shares, uploads
-from app.services import ingest, jobs, refine  # noqa: F401 (refine registers its job)
+from app.routes import admin, ai_admin, auth, books, ereader, immich, library as library_routes, me, search, shares, uploads
+from app.services import ingest, jobs, library, refine  # noqa: F401 (refine registers its job)
+from app.services.library import files as library_files, worker as library_worker
 
 logging.basicConfig(
     level=logging.INFO,
@@ -52,6 +53,14 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(jobs.work_forever()))
     else:
         log.info("jobs: worker disabled by JOBS_ENABLED=false")
+    if library.enabled() and settings.jobs_enabled:
+        try:
+            library_files.prepare()
+        except OSError as exc:
+            # A missing disk must not take the reading list down with it.
+            log.error("library: can't use LIBRARY_DIR (%s); downloads will fail until it is back", exc)
+        tasks.append(asyncio.create_task(library_worker.downloads_forever()))
+        tasks.append(asyncio.create_task(library_worker.upkeep_forever()))
 
     yield
 
@@ -168,6 +177,8 @@ app.include_router(books.router)
 app.include_router(search.router)
 app.include_router(immich.router)
 app.include_router(uploads.router)
+app.include_router(library_routes.router)
+app.include_router(ereader.router)
 
 
 @app.get("/api/health")

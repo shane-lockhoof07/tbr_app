@@ -12,6 +12,7 @@ how parts fit together, `docs/auth-and-roles.md` before touching access, and
   inside it. In `api/app/`:
   - `routes/` (one file per area), `models/`, `schemas.py`, `auth/` (`access.py` decides who
     sees which book).
+  - `services/library/`: free e-books and audiobooks (`docs/library.md`), with its own download worker.
   - `services/`: `ingest.py` (screenshot to books), `refine.py` (the overnight pass), `jobs.py`,
     `metadata.py` (Open Library), `ai/` (router, providers, prices).
   - `demo.py`: the public demo's made-up data. `alembic/versions/` holds the migrations.

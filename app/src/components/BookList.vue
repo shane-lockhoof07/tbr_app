@@ -4,7 +4,9 @@ import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 
 import BookActions from './BookActions.vue'
 import { liftedBookId } from '../utils/shelf'
+import { badge } from '../utils/library'
 import { displayTitle } from '../utils/title'
+import { useLibraryStore } from '../stores/library'
 import BookCover from './BookCover.vue'
 
 defineProps({
@@ -13,6 +15,7 @@ defineProps({
 
 const emit = defineEmits(['select', 'action'])
 
+const library = useLibraryStore()
 const scroller = ref(null)
 
 // DynamicScroller rather than RecycleScroller: long titles wrap to two lines,
@@ -89,6 +92,13 @@ defineExpose({
                 class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-300/25 text-amber-100"
               >
                 Up next
+              </span>
+              <span
+                v-if="badge(library.books[item.id], item)"
+                class="library-badge px-2 py-0.5 rounded-full text-[11px] font-medium"
+                :title="badge(library.books[item.id], item).title"
+              >
+                {{ badge(library.books[item.id], item).text }}
               </span>
               <span
                 v-if="item.is_read"

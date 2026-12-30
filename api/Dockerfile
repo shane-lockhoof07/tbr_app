@@ -18,7 +18,9 @@ FROM ${PYTHON_IMAGE} AS runtime
 # Security fixes released after the pinned base image: Debian packages. No
 # pip: the packages come from the deps stage, and pip (with the spare copy in
 # ensurepip) only brought old bundled libraries that scanners flag.
+# rsync fetches e-books (Project Gutenberg's mirrors are rsync only).
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends rsync \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y -q pip && rm -rf /usr/local/lib/python3*/ensurepip
 ENV PYTHONUNBUFFERED=1 \
