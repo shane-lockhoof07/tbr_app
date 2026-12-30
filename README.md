@@ -16,6 +16,11 @@ own library, who can share read-only with each other.
   ratings and read/listened tracking. Covers and metadata come from Open Library.
 - **Reading now and Up next:** the top shelf holds the books you are reading and the ones you
   plan to read after them, in your order.
+- **Free e-books and audiobooks (optional):** finds your books on
+  [Project Gutenberg](https://www.gutenberg.org) and [LibriVox](https://librivox.org), lets you
+  read or hear a sample, and downloads them for [Kavita](https://www.kavitareader.com) and
+  [Audiobookshelf](https://www.audiobookshelf.org). Reading there moves the book on your shelf;
+  when you finish, keep the download or remove it. See [docs/library.md](docs/library.md).
 - **Reading wrapped:** each year in books: how many, month by month, top genres, read or
   listened, and your highest rated.
 - **Screenshots become books:** the app watches an album in your [Immich](https://immich.app)

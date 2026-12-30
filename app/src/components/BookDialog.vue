@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 
 import BookActions from './BookActions.vue'
 import BookCover from './BookCover.vue'
+import LibraryPanel from './LibraryPanel.vue'
 import RatingInput from './RatingInput.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import api from '../services/api'
@@ -11,9 +12,11 @@ import { coverRect, liftedBookId } from '../utils/shelf'
 import { displayTitle } from '../utils/title'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
+import { useLibraryStore } from '../stores/library'
 
 const auth = useAuthStore()
 const store = useBooksStore()
+const library = useLibraryStore()
 
 const props = defineProps({
   bookId: { type: String, default: null },
@@ -728,6 +731,13 @@ function formatDate(value) {
               </div>
             </div>
 
+
+            <LibraryPanel
+              v-if="library.enabled && auth.canEdit && !editing"
+              :book-id="book.id"
+              :title="shown"
+              :finished="book.is_read || book.is_listened"
+            />
 
             <div class="mt-5 pt-4 border-t" style="border-color: var(--edge)">
               <h3 class="text-sm font-semibold mb-1.5">Notes</h3>

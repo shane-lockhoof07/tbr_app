@@ -5,11 +5,13 @@ import { useRoute, useRouter } from 'vue-router'
 import BookDialog from '../components/BookDialog.vue'
 import BookGrid from '../components/BookGrid.vue'
 import BookList from '../components/BookList.vue'
+import KeepBanner from '../components/KeepBanner.vue'
 import ReadingShelf from '../components/ReadingShelf.vue'
 import SideBar from '../components/SideBar.vue'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
 import { useLivePhotos } from '../stores/photos'
+import { useLibraryStore } from '../stores/library'
 import { askConfirm } from '../utils/confirm'
 import { GROUPINGS } from '../utils/shelves'
 
@@ -21,6 +23,7 @@ const photos = useLivePhotos()
 
 // A photo has been read, here or on another device: its books are new.
 watch(() => photos.finishedCount, () => store.fetchBooks())
+const library = useLibraryStore()
 
 const gridRef = ref(null)
 const listRef = ref(null)
@@ -87,6 +90,7 @@ const showReadingShelf = computed(
 
 onMounted(() => {
   store.fetchBooks()
+  if (auth.canOwnBooks) library.refresh()
   // Track the content column's width so the grid recomputes its column count
   // when the sidebar collapses, not only when the window resizes.
   if (contentRef.value && typeof ResizeObserver !== 'undefined') {
@@ -138,9 +142,16 @@ const actions = {
 async function onAction(book, name, value) {
   try {
     await actions[name](book, value)
+    // Finishing a book can bring up the question about its download.
+    if (library.enabled) library.refresh()
   } catch (e) {
     store.error = e.message
   }
+}
+
+function onChanged() {
+  store.fetchBooks()
+  if (library.enabled) library.refresh()
 }
 
 // Scroll to the top *before* the data swaps. Letting a long list reorder under
@@ -314,6 +325,8 @@ function clearSearch() {
             <span class="ml-1 text-xs">{{ photos.unfinished }}</span>
           </button>
         </div>
+
+        <KeepBanner v-if="auth.canEdit" />
       </header>
 
       <main
@@ -430,7 +443,7 @@ function clearSearch() {
     <BookDialog
       :book-id="openBookId"
       @close="closeBook"
-      @changed="store.fetchBooks()"
+      @changed="onChanged"
     />
   </div>
 </template>

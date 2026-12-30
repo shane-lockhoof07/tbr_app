@@ -5,11 +5,13 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
+import { useLibraryStore } from '../stores/library'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const books = useBooksStore()
+const digital = useLibraryStore()
 
 const username = ref('')
 const password = ref('')
@@ -46,6 +48,7 @@ async function submit() {
   try {
     await auth.login(username.value, password.value)
     books.reset()
+    digital.reset()
     router.replace(safeNext())
   } catch (e) {
     error.value = e.status === 429 ? e.message : e.status ? 'Invalid username or password' : e.message

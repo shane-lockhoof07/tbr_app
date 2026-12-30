@@ -2,14 +2,17 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import LibrarySettings from '../components/LibrarySettings.vue'
 import MySettings from '../components/MySettings.vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
+import { useLibraryStore } from '../stores/library'
 
 const router = useRouter()
 const auth = useAuthStore()
 const books = useBooksStore()
+const digital = useLibraryStore()
 
 const shares = ref({ granted: [], received: [] })
 const shareName = ref('')
@@ -68,6 +71,7 @@ async function signOut(everywhere = false) {
     await auth.logout()
   }
   books.reset()
+  digital.reset()
   router.replace({ name: 'Login' })
 }
 
@@ -125,6 +129,8 @@ const button = 'px-4 py-2 rounded-lg text-sm font-medium border disabled:opacity
       </section>
 
       <MySettings />
+
+      <LibrarySettings v-if="auth.canOwnBooks" />
 
       <section class="rounded-xl p-5 border" style="background: var(--panel); border-color: var(--edge)">
         <h2 class="font-semibold mb-3">Change password</h2>

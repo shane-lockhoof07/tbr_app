@@ -72,6 +72,29 @@ POLICY = {
     ("POST", "/api/immich/sync"): "owner_role",
     ("GET", "/api/uploads"): "owner_role",
     ("POST", "/api/uploads"): "owner_role",
+    ("GET", "/api/library"): "owner_role",
+    ("GET", "/api/library/items"): "owner_role",
+    ("DELETE", "/api/library/items/{item_id}"): "owner_role",
+    ("GET", "/api/library/books/{book_id}"): "book_write",
+    ("POST", "/api/library/books/{book_id}/match"): "book_write",
+    ("POST", "/api/library/books/{book_id}/items"): "book_write",
+    ("POST", "/api/library/books/{book_id}/keep"): "book_write",
+    ("POST", "/api/library/books/{book_id}/upload"): "book_write",
+    # Only the person who started it (test_own_books.py).
+    ("PUT", "/api/library/uploads/{item_id}/{number}"): "owner_role",
+    ("GET", "/api/library/books/{book_id}/sample/ebook/{source_id}"): "book_write",
+    ("GET", "/api/library/books/{book_id}/sample/audiobook/{source_id}"): "book_write",
+    ("GET", "/api/library/books/{book_id}/items/{item_id}/file"): "book_write",
+    ("GET", "/api/me/ereader-link"): "owner_role",
+    ("POST", "/api/me/ereader-link"): "owner_role",
+    ("DELETE", "/api/me/ereader-link"): "owner_role",
+    # No session: the secret in the address decides (test_ereader.py).
+    ("GET", "/api/r/{secret}"): "public",
+    ("GET", "/api/r/{secret}/"): "public",
+    ("GET", "/api/r/{secret}/{item_id}/{name}"): "public",
+    ("GET", "/api/me/readers"): "owner_role",
+    ("PUT", "/api/me/readers/{app}"): "owner_role",
+    ("DELETE", "/api/me/readers/{app}"): "owner_role",
     ("GET", "/api/immich/assets/{asset_id}/extraction"): "asset",
     ("GET", "/api/immich/assets/{asset_id}/thumbnail"): "asset",
 }
@@ -93,7 +116,7 @@ def routes_with(policy):
 
 
 def fill(path, **ids):
-    defaults = {"asset_id": ASSET_ID, "provider_id": 1, "route": "extract_books"}
+    defaults = {"asset_id": ASSET_ID, "provider_id": 1, "route": "extract_books", "item_id": 1, "number": 0, "source_id": "1342", "app": "kavita"}
 
     def sub(m):
         name = m.group(1)

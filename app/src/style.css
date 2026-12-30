@@ -770,3 +770,9 @@ body {
     transition: none;
   }
 }
+
+/* A free or downloaded copy of a book, on its cover and in the list. */
+.library-badge {
+  background: #0f766e;
+  color: #f0fdfa;
+}

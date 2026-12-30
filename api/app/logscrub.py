@@ -15,6 +15,7 @@ PATTERNS = [
     re.compile(r"\bmh_[A-Za-z0-9_\-]{8,}"),  # model-hub app tokens
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/\-]{8,}=*"),
     re.compile(r"(?i)(x-api-key|api[_-]?key|authorization)(['\"]?\s*[:=]\s*['\"]?)[^\s'\",}&]{6,}"),
+    re.compile(r"(/r)(/)[A-Za-z0-9\-]{16,}"),  # e-reader links
     # Our own stored ciphertexts are not secrets, but have no business in logs.
     re.compile(r"\bv\d+\.[A-Za-z0-9+/]{40,}={0,2}"),
 ]
@@ -41,6 +42,10 @@ class SecretScrubber(logging.Filter):
             record.exc_text = logging.Formatter().formatException(record.exc_info)
         if record.exc_text:
             record.exc_text = scrub(record.exc_text)
+        if cleaned != message and isinstance(record.args, tuple):
+            # uvicorn's access log formats its arguments itself, so keep them.
+            record.args = tuple(scrub(a) if isinstance(a, str) else a for a in record.args)
+            message = record.getMessage()
         if cleaned != message:
             record.msg, record.args = cleaned, None
         return True

@@ -40,7 +40,7 @@ export default defineConfig(({ command }) => ({
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,ico,woff2}'],
         // The API must never be served from cache: a stale shelf is worse than
         // an error, because it looks correct.
-        navigateFallbackDenylist: [/^\/tbr\/api\//, /^\/api\//],
+        navigateFallbackDenylist: [/^\/tbr\/(api|r)\//, /^\/api\//],
         runtimeCaching: [
           {
             // Book covers come from Open Library and change essentially never,

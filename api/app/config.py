@@ -59,6 +59,26 @@ class Settings(BaseSettings):
     anthropic_model: str = ""
     google_books_api_key: str = ""
 
+    # --- Digital library (services/library) ---
+    # Where e-books and audiobooks are kept: `ebooks` and `audiobooks` inside
+    # it are the folders Kavita and Audiobookshelf read. Empty turns it off.
+    library_dir: str = ""
+    # Downloads stop rather than leave less than this free on that disk.
+    library_min_free_gb: float = 10
+    # 128 sounds better, 64 is half the size. LibriVox offers both.
+    library_audio_kbps: int = 128
+    # Gutenberg's website refuses robots; its rsync mirrors are meant for this.
+    gutenberg_mirror: str = "rsync://gutenberg.pglaf.org/gutenberg-epub"
+    # The address this server uses, and the one a phone or browser opens
+    # (the same if empty). Each person adds their own key under Account.
+    kavita_url: str = ""
+    kavita_public_url: str = ""
+    audiobookshelf_url: str = ""
+    audiobookshelf_public_url: str = ""
+    # Where an old e-reader opens this app: plain http, on the home network,
+    # e.g. http://192.168.1.10:8090/tbr. Empty: the address the app is open at.
+    ereader_url: str = ""
+
     # --- Versions and updates (app/updates.py) ---
     app_version: str = "dev"  # set when the image is built
     tbr_updater_url: str = ""

@@ -7,7 +7,7 @@
 | People's libraries and reading history | Personal; each library is private unless its owner shares it. |
 | Screenshots in Immich | They live in a **personal photo library**. A bug here could expose any photo, not just book screenshots. |
 | Photos uploaded in the app | Someone's own photos, which can show more than a book. |
-| API keys saved in the app (AI providers, Immich) | Cost money or open a photo library. |
+| API keys saved in the app (AI providers, Immich, Kavita, Audiobookshelf) | Cost money or open a photo library. |
 | AI spend | A stolen session or a loop could run up a bill. |
 | The home network the app runs on | The API can make outbound requests, so it must not become a way into the LAN. |
 
@@ -63,13 +63,24 @@ Details: [auth-and-roles.md](auth-and-roles.md).
   addresses on 443, and model-hub's pods on 8080 (the home GPU queue, which takes only
   requests that carry its app token), plus any LAN host an overlay explicitly adds.
 
+The digital library ([library.md](library.md)) downloads files from fixed places: Gutenberg's
+mirror and `archive.org`. Nobody can type in an address, redirects elsewhere are refused, and
+Kavita and Audiobookshelf are only reached at the addresses the operator set. People can also
+send files they own; those are limited in size, checked, and served only as EPUB downloads.
+
+The e-reader link is the one thing besides sign-in and health that opens without a session: a
+secret of 100 random bits in the address, stored as a hash. It lists and downloads the
+household's e-books and nothing else, ends with the account or when replaced, and is masked in
+the web server's and API's access logs. It is meant for plain http, so it can be read by anyone
+who can watch the home network.
+
 ### Secrets
 - Keys entered in the app are encrypted with AES-256-GCM under a master key that exists only
   in the cluster secret. The associated data binds each ciphertext to its row and field, so
   ciphertexts can't be swapped between rows. Keys are versioned for rotation, and the UI only
   ever shows the last four characters.
 - A log filter masks key-shaped strings in every log line.
-- Unhandled errors return a generic 500. Every API response is `Cache-Control: no-store`.
+- Unhandled errors return a generic 500. Every API response is `Cache-Control: no-store`, but for files and pictures.
 - gitleaks runs in CI. Test fixtures use obviously fake keys, marked as such.
 
 ### Cost

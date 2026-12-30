@@ -6,7 +6,11 @@
 import BookActions from './BookActions.vue'
 import BookCover from './BookCover.vue'
 import { liftedBookId } from '../utils/shelf'
+import { badge } from '../utils/library'
 import { displayTitle } from '../utils/title'
+import { useLibraryStore } from '../stores/library'
+
+const library = useLibraryStore()
 
 defineProps({
   book: { type: Object, required: true },
@@ -72,6 +76,14 @@ function label(book) {
             🎧
           </span>
         </div>
+
+        <span
+          v-if="badge(library.books[book.id], book)"
+          class="library-badge absolute bottom-1.5 right-1.5 z-[3] text-[10px] font-bold px-1.5 py-0.5 rounded shadow"
+          :title="badge(library.books[book.id], book).title"
+        >
+          {{ badge(library.books[book.id], book).short }}
+        </span>
 
         <span
           v-if="book.needs_review"

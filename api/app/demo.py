@@ -71,6 +71,10 @@ BLOCKED = [
     # Visitors share one account: a photo would be shown to the next one.
     ("POST", "/api/uploads"),
     ("PUT", "/api/admin/jobs/schedule"),
+    ("POST", "/api/library"),
+    ("DELETE", "/api/library"),
+    ("PUT", "/api/me/readers"),
+    ("DELETE", "/api/me/readers"),
 ]
 
 

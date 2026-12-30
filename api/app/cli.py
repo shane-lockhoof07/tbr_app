@@ -92,6 +92,7 @@ async def reencrypt() -> str:
     """Rotate stored secrets onto the newest master key (see app/crypto.py)."""
     from app import crypto
     from app.models.ai import AIProvider, ImmichConnection
+    from app.models.library import ReaderConnection
 
     current = crypto.current_version()
     moved = 0
@@ -99,6 +100,7 @@ async def reencrypt() -> str:
         rows = [
             *(await session.execute(select(AIProvider))).scalars(),
             *(await session.execute(select(ImmichConnection))).scalars(),
+            *(await session.execute(select(ReaderConnection))).scalars(),
         ]
         for row in rows:
             token = row.api_key_ciphertext

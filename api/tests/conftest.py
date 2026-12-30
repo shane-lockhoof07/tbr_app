@@ -67,6 +67,9 @@ async def session_factory(engine, monkeypatch, tmp_path):
     monkeypatch.setattr(ingest, "SessionLocal", factory)
     monkeypatch.setattr(jobs, "sessionmaker", factory)
     monkeypatch.setattr(refine, "sessionmaker", factory)
+    from app.services import library
+
+    monkeypatch.setattr(library, "sessionmaker", factory)
     from app.config import settings
 
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
