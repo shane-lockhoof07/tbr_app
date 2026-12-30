@@ -1,46 +1,59 @@
 """Add books from a photo sent straight from the app."""
 
 import asyncio
-import logging
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import access
 from app.auth.deps import require_owner_role
-from app.config import settings
 from app.db import get_session
-from app.models.book import Book, ImmichAsset
+from app.models.book import Book, ImmichAsset, utcnow
 from app.models.user import User
 from app.schemas import BookSummary
-from app.services import extract, images, ingest, uploads
-
-log = logging.getLogger("tbr.uploads")
+from app.services import images, ingest, uploads
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
 
 # Decoding a large photo takes a lot of memory: one at a time.
 _decoding = asyncio.Lock()
 
-# What went wrong, as something the person can act on.
-FAILURES = {
-    "not_configured": (503, "No AI model is set up to read photos yet. An admin can add one under Administration › AI."),
-    "spend_limit": (429, "Your AI limit for this month is used up. An admin can raise it."),
-    "refused": (422, "The model declined to read that photo."),
-    "queue_busy": (503, "The local AI is busy or still waking up. Try again in a few minutes."),
-}
+# How long a photo stays in the list after it has been read, so someone who
+# comes back to it, or looks on another device, sees how it went.
+SHOW_FINISHED = timedelta(hours=1)
+
+UNFINISHED = {ingest.WAITING: "waiting", "processing": "reading"}
 
 
 class UploadResult(BaseModel):
-    # added: read, with whatever it found. duplicate: this photo was added
-    # before, and its books are still here. waiting: saved, to be read when
-    # the local AI has time.
-    status: Literal["added", "duplicate", "waiting"]
+    # waiting: saved, and in line to be read (GET /api/uploads says how it is
+    # going). duplicate: this photo was added before, and its books are still
+    # here.
+    status: Literal["duplicate", "waiting"]
     books: list[BookSummary] = []
+
+
+class Photo(BaseModel):
+    asset_id: str
+    source: Literal["upload", "immich"]
+    status: Literal["waiting", "reading", "done", "failed"]
+    added_at: datetime
+    # Why it failed, in words for the person who sent it.
+    error: str | None = None
+    # What it put in the library, less anything deleted since.
+    books: list[BookSummary] = []
+    books_found: int = 0
     # Books in the photo that were in the library already.
     already_owned: int = 0
+
+
+class PhotoList(BaseModel):
+    photos: list[Photo]
 
 
 async def _body(request: Request) -> bytes:
@@ -53,16 +66,71 @@ async def _body(request: Request) -> bytes:
     return bytes(data)
 
 
+@router.get("", response_model=PhotoList)
+async def list_photos(
+    user: User = Depends(require_owner_role),
+    session: AsyncSession = Depends(get_session),
+):
+    """Your photos still to be read, and those read in the last hour.
+
+    Newest first. From an Immich album, only the screenshot being read now:
+    the rest of the album isn't known here until its turn comes.
+    """
+    uploaded = ImmichAsset.album_id == uploads.ALBUM_ID
+    records = (
+        await session.execute(
+            select(ImmichAsset)
+            .where(
+                ImmichAsset.owner_id == user.id,
+                or_(
+                    ImmichAsset.status == "processing",
+                    uploaded & (ImmichAsset.status == ingest.WAITING),
+                    uploaded & (ImmichAsset.processed_at >= utcnow() - SHOW_FINISHED),
+                ),
+            )
+            .order_by(ImmichAsset.created_at.desc())
+        )
+    ).scalars().all()
+
+    books: dict[str, list[Book]] = {}
+    if records:
+        rows = await session.execute(
+            access.visible_books(user)
+            .where(Book.immich_asset_id.in_([r.asset_id for r in records]))
+            .order_by(Book.candidate_index)
+        )
+        for book in rows.scalars():
+            books.setdefault(book.immich_asset_id, []).append(book)
+
+    def describe(record: ImmichAsset) -> Photo:
+        status = UNFINISHED.get(record.status) or ("failed" if record.status == "failed" else "done")
+        photo = Photo(
+            asset_id=record.asset_id,
+            source="upload" if uploads.is_upload(record) else "immich",
+            status=status,
+            added_at=record.created_at,
+        )
+        if status == "failed":
+            photo.error = record.error
+        elif status == "done":
+            photo.books = [BookSummary.model_validate(b) for b in books.get(record.asset_id, [])]
+            photo.books_found = record.books_found
+            photo.already_owned = (record.raw_response or {}).get("duplicates", 0)
+        return photo
+
+    return PhotoList(photos=[describe(r) for r in records])
+
+
 @router.post("", response_model=UploadResult)
 async def upload(
     request: Request,
     user: User = Depends(require_owner_role),
     session: AsyncSession = Depends(get_session),
 ):
-    """Read one photo and add the books in it to your library.
+    """Save one photo, to have the books in it added to your library.
 
-    The request body is the image file itself. Answers once it has been read,
-    which is a model call: seconds, or minutes if a local model has to wake up.
+    The request body is the image file itself. Answers once the photo is
+    saved; it is read in the background, so whoever sent it can leave.
     """
     await session.commit()  # release the database while the photo arrives
     original = await _body(request)
@@ -74,53 +142,34 @@ async def upload(
 
     asset_id = uploads.asset_id(user.id, original)
     del original
-    with ingest.claim_upload(asset_id) as mine:
-        if not mine:
-            raise HTTPException(409, "That photo is being read right now")
-        return await _add(session, user, asset_id, image)
 
-
-async def _add(session: AsyncSession, user: User, asset_id: str, image: bytes) -> UploadResult:
-    async def books_from_it():
-        rows = await session.execute(
+    # Once its books are gone, sending a photo again is a deliberate re-add.
+    before = (
+        await session.execute(
             select(Book)
             .where(Book.owner_id == user.id, Book.immich_asset_id == asset_id)
             .order_by(Book.candidate_index)
         )
-        return list(rows.scalars())
-
-    # Once its books are gone, sending a photo again is a deliberate re-add.
-    before = await books_from_it()
-    known = await session.get(ImmichAsset, asset_id) is not None
+    ).scalars().all()
+    record = await session.get(ImmichAsset, asset_id)
     await session.commit()
     if before:
         return UploadResult(status="duplicate", books=before)
+    if record is not None and record.status in UNFINISHED:
+        return UploadResult(status="waiting")  # already in line
 
+    # The file first: the reader may look for it as soon as the row is there.
     await asyncio.to_thread(uploads.save, asset_id, image)
+    if record is None:
+        record = ImmichAsset(asset_id=asset_id, owner_id=user.id, album_id=uploads.ALBUM_ID)
+        session.add(record)
+    record.status = ingest.WAITING
+    record.error = None
+    record.processed_at = None
+    record.created_at = utcnow()  # back of the line
     try:
-        status, _, already_owned = await ingest.process_upload(session, user.id, asset_id)
-        if status == ingest.WAITING and not settings.ingest_enabled:
-            # Nothing would ever come back for it.
-            raise extract.ExtractionUnavailable("queue busy", "queue_busy")
-    except Exception as exc:
-        await session.rollback()
-        if not known:
-            # Leave nothing behind; the person will send it again.
-            record = await session.get(ImmichAsset, asset_id)
-            if record is not None:
-                await session.delete(record)
-            await session.commit()
-            await asyncio.to_thread(uploads.remove, asset_id)
-        if not isinstance(exc, extract.ExtractionUnavailable):
-            raise
-        log.warning("upload could not be read (%s): %s", exc.error_class, exc)
-        code, message = FAILURES.get(
-            exc.error_class, (502, "The photo couldn't be read. Try again, or check the AI settings.")
-        )
-        raise HTTPException(code, message) from exc
-
-    if status == ingest.WAITING:
-        return UploadResult(status="waiting")
-    books = await books_from_it()
-    await session.commit()
-    return UploadResult(status="added", books=books, already_owned=already_owned)
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()  # the same photo, sent twice at once: it is in line
+    ingest.wake_upload_reader()
+    return UploadResult(status="waiting")

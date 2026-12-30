@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BookDialog from '../components/BookDialog.vue'
@@ -9,6 +9,7 @@ import ReadingShelf from '../components/ReadingShelf.vue'
 import SideBar from '../components/SideBar.vue'
 import { useAuthStore } from '../stores/auth'
 import { useBooksStore } from '../stores/books'
+import { useLivePhotos } from '../stores/photos'
 import { askConfirm } from '../utils/confirm'
 import { GROUPINGS } from '../utils/shelves'
 
@@ -16,6 +17,10 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const store = useBooksStore()
+const photos = useLivePhotos()
+
+// A photo has been read, here or on another device: its books are new.
+watch(() => photos.finishedCount, () => store.fetchBooks())
 
 const gridRef = ref(null)
 const listRef = ref(null)
@@ -295,6 +300,18 @@ function clearSearch() {
           >
             {{ store.needsReviewOnly ? '✓ ' : '' }}Needs review
             <span class="ml-1 text-xs">{{ store.counts.needs_review }}</span>
+          </button>
+
+          <button
+            v-if="photos.unfinished"
+            type="button"
+            class="px-3 py-2 rounded-lg text-sm font-medium border transition-colors"
+            style="background: var(--panel); border-color: var(--edge); color: var(--ink)"
+            title="See the photos being read"
+            @click="router.push('/search')"
+          >
+            Reading photos
+            <span class="ml-1 text-xs">{{ photos.unfinished }}</span>
           </button>
         </div>
       </header>

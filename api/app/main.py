@@ -46,6 +46,8 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(ingest.poll_forever()))
     else:
         log.info("ingest: disabled by INGEST_ENABLED=false")
+        if not settings.demo:
+            tasks.append(asyncio.create_task(ingest.resume_uploads()))
     if settings.jobs_enabled:
         tasks.append(asyncio.create_task(jobs.work_forever()))
     else:

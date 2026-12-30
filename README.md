@@ -21,7 +21,8 @@ own library, who can share read-only with each other.
 - **Screenshots become books:** the app watches an album in your [Immich](https://immich.app)
   photo library. Each new screenshot goes to a vision model, which lists the books in it.
 - **Or add a photo directly:** take or choose a photo of a cover, a shelf or a list under
-  **Add Book**. It works the same way, without Immich.
+  **Add Book**. It works the same way, without Immich. Once a photo is sent you can put the
+  phone away and follow it from any device.
 - **Fast now, better overnight:** a fast model adds books immediately. Overnight, a strong
   model re-reads the same screenshot and reconciles the two readings. It fixes misreads,
   adds books the fast pass missed, and flags ones it invented. It never edits a book you've

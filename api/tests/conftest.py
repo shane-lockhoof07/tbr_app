@@ -8,6 +8,7 @@ plain book tests use), `bob_client`, `viewer_client`. `anon` is signed out.
 Clients send the CSRF header by default, like the real frontend does.
 """
 
+import asyncio
 import os
 
 # Keep the app's import-time engine away from any real database file.
@@ -69,7 +70,11 @@ async def session_factory(engine, monkeypatch, tmp_path):
     from app.config import settings
 
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
-    return factory
+    # A lock belongs to the event loop that waited on it, and each test has its own.
+    monkeypatch.setattr(ingest, "_reading_uploads", asyncio.Lock())
+    yield factory
+    # Nothing may still be reading a photo when the database goes away.
+    await asyncio.gather(*ingest._upload_tasks)
 
 
 @pytest.fixture

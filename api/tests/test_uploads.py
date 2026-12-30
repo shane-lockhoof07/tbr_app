@@ -1,12 +1,14 @@
 """Photos sent straight from the app."""
 
+import asyncio
 import io
+from datetime import timedelta
 
 import pytest
 from PIL import Image
 from sqlalchemy import select
 
-from app.models.book import Book, ImmichAsset
+from app.models.book import Book, ImmichAsset, utcnow
 from app.models.work import Job
 from app.services import extract, images, immich_connections, ingest, metadata, refine, uploads
 
@@ -25,11 +27,16 @@ def model(monkeypatch, session_factory):
         books = [("Circe", "Madeline Miller", 0.95), ("Smudged Title", None, 0.4)]
         error = None
         seen = []
+        gate = None  # an asyncio.Event: reading waits for it
 
     State.seen = []
 
     async def extract_books(image, *, user_id, tier=None, job_id=None):
         State.seen.append(image)
+        if State.gate:
+            await State.gate.wait()
+        if isinstance(State.error, Exception):
+            raise State.error
         if State.error:
             raise extract.ExtractionUnavailable("nope", State.error)
         return extract.Extraction(
@@ -64,11 +71,30 @@ def files():
     return list(root.iterdir()) if root.exists() else []
 
 
-async def test_books_in_a_photo_are_added(client, model, session_factory, users):
-    r = await client.post("/api/uploads", content=photo())
+async def listed(client):
+    r = await client.get("/api/uploads")
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert (body["status"], body["already_owned"]) == ("added", 0)
+    return r.json()["photos"]
+
+
+async def send(client, data):
+    """Send a photo, wait until it has been read, and return how it went."""
+    r = await client.post("/api/uploads", content=data)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "waiting"
+    await asyncio.gather(*ingest._upload_tasks)
+    return (await listed(client))[0]
+
+
+async def until(condition):
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+async def test_books_in_a_photo_are_added(client, model, session_factory, users):
+    body = await send(client, photo())
+    assert (body["status"], body["already_owned"], body["books_found"]) == ("done", 0, 2)
     assert [(b["title"], b["needs_review"]) for b in body["books"]] == [("Circe", False), ("Smudged Title", True)]
 
     books = await rows(session_factory, Book)
@@ -82,7 +108,7 @@ async def test_the_photo_is_shown_in_review_and_only_to_those_who_may_see_it(
 ):
     from app.models.user import ShelfShare
 
-    book = (await client.post("/api/uploads", content=photo())).json()["books"][0]
+    book = (await send(client, photo()))["books"][0]
     asset = (await client.get(f"/api/books/{book['id']}")).json()["immich_asset_id"]
     url = f"/api/immich/assets/{asset}/thumbnail"
     r = await client.get(url)
@@ -100,44 +126,44 @@ async def test_the_photo_is_shown_in_review_and_only_to_those_who_may_see_it(
 
 
 async def test_the_same_photo_twice_is_read_once(client, bob_client, model):
-    first = (await client.post("/api/uploads", content=photo())).json()
+    first = await send(client, photo())
     again = (await client.post("/api/uploads", content=photo())).json()
     assert again["status"] == "duplicate"
     assert [b["id"] for b in again["books"]] == [b["id"] for b in first["books"]]
     assert len(model.seen) == 1
     # Someone else's copy of it is their own.
-    assert (await bob_client.post("/api/uploads", content=photo())).json()["status"] == "added"
+    assert (await send(bob_client, photo()))["status"] == "done"
 
     # After removing its books, sending it again puts them back.
     for b in first["books"]:
         await client.delete(f"/api/books/{b['id']}")
-    assert len((await client.post("/api/uploads", content=photo())).json()["books"]) == 2
+    assert len((await send(client, photo()))["books"]) == 2
 
 
 async def test_books_already_owned_are_counted_not_added(client, model):
     await client.post("/api/books", json={"title": "Circe", "authors": ["Madeline Miller"]})
-    body = (await client.post("/api/uploads", content=photo())).json()
+    body = await send(client, photo())
     assert body["already_owned"] == 1
     assert [b["title"] for b in body["books"]] == ["Smudged Title"]
 
 
 async def test_a_photo_with_no_books(client, model):
     model.books = []
-    body = (await client.post("/api/uploads", content=photo())).json()
-    assert (body["status"], body["books"]) == ("added", [])
+    body = await send(client, photo())
+    assert (body["status"], body["books"], body["books_found"]) == ("done", [], 0)
 
 
-@pytest.mark.parametrize("error,status", [
-    ("spend_limit", 429), ("not_configured", 503), ("refused", 422), ("network", 502),
+@pytest.mark.parametrize("error,words", [
+    ("spend_limit", "limit"), ("not_configured", "No AI model"), ("refused", "declined"), ("network", "Try again"),
 ])
-async def test_a_failed_reading_leaves_nothing_behind(client, model, session_factory, error, status):
+async def test_a_failed_reading_says_why_and_can_be_sent_again(client, model, session_factory, error, words):
     model.error = error
-    r = await client.post("/api/uploads", content=photo())
-    assert r.status_code == status and r.json()["detail"]
-    assert files() == []
-    assert await rows(session_factory, ImmichAsset) == []
+    body = await send(client, photo())
+    assert body["status"] == "failed" and words in body["error"]
     model.error = None
-    assert (await client.post("/api/uploads", content=photo())).json()["status"] == "added"
+    body = await send(client, photo())
+    assert (body["status"], body["error"]) == ("done", None)
+    assert len(await rows(session_factory, ImmichAsset)) == 1
 
 
 async def test_a_busy_local_model_reads_it_later(client, model, session_factory, monkeypatch):
@@ -145,7 +171,7 @@ async def test_a_busy_local_model_reads_it_later(client, model, session_factory,
 
     monkeypatch.setattr(settings, "ingest_enabled", True)
     model.error = "queue_busy"
-    assert (await client.post("/api/uploads", content=photo())).json()["status"] == "waiting"
+    assert (await send(client, photo()))["status"] == "waiting"
     await ingest.read_waiting_uploads()  # still busy
     assert [a.status for a in await rows(session_factory, ImmichAsset)] == ["waiting"]
     model.error = None
@@ -156,13 +182,78 @@ async def test_a_busy_local_model_reads_it_later(client, model, session_factory,
 
 async def test_busy_with_nothing_to_come_back_for_it_is_an_error(client, model):
     model.error = "queue_busy"  # and ingest_enabled is off in tests
-    assert (await client.post("/api/uploads", content=photo())).status_code == 503
-    assert files() == []
+    body = await send(client, photo())
+    assert body["status"] == "failed" and "busy" in body["error"]
 
 
-async def test_a_photo_being_read_is_not_read_again(client, model, users):
-    with ingest.claim_upload(uploads.asset_id(users["alice"].id, photo())):
-        assert (await client.post("/api/uploads", content=photo())).status_code == 409
+async def test_photos_are_listed_while_they_wait_and_read_one_at_a_time(
+    client, bob_client, viewer_client, model
+):
+    model.gate = asyncio.Event()
+    for color in ("red", "green", "blue"):
+        r = await client.post("/api/uploads", content=photo(color))
+        assert r.json()["status"] == "waiting"
+    await until(lambda: model.seen)
+    # Newest first, as anyone signed in as Alice sees it from any device.
+    photos = await listed(client)
+    assert [p["status"] for p in photos] == ["waiting", "waiting", "reading"]
+    # Each can be told apart by its picture before it has any books.
+    r = await client.get(f"/api/immich/assets/{photos[0]['asset_id']}/thumbnail")
+    assert r.status_code == 200
+    assert await listed(bob_client) == []
+    assert (await viewer_client.get("/api/uploads")).status_code == 403
+
+    # Sending one again while it is in line doesn't read it twice.
+    assert (await client.post("/api/uploads", content=photo("red"))).json()["status"] == "waiting"
+    assert len(model.seen) == 1
+    model.gate.set()
+    await asyncio.gather(*ingest._upload_tasks)
+    assert [p["status"] for p in await listed(client)] == ["done"] * 3
+    assert len(model.seen) == 3
+
+
+async def test_the_same_photo_sent_twice_at_once_is_read_once(client, model):
+    results = await asyncio.gather(*(client.post("/api/uploads", content=photo()) for _ in range(2)))
+    assert [r.status_code for r in results] == [200, 200]
+    await asyncio.gather(*ingest._upload_tasks)
+    assert len(model.seen) == 1
+
+
+async def test_read_photos_leave_the_list_after_a_while(client, model, session_factory):
+    await send(client, photo())
+    async with session_factory() as s:
+        (await s.execute(select(ImmichAsset))).scalar_one().processed_at = utcnow() - timedelta(hours=2)
+        await s.commit()
+    assert await listed(client) == []
+
+
+async def test_a_screenshot_being_read_from_immich_is_listed(client, session_factory, users):
+    async with session_factory() as s:
+        for n, status in enumerate(["processing", "done", "waiting"]):
+            s.add(ImmichAsset(
+                asset_id=f"11111111-2222-3333-4444-55555555555{n}", owner_id=users["alice"].id,
+                album_id="album", status=status, processed_at=utcnow() if status == "done" else None,
+            ))
+        await s.commit()
+    assert [(p["source"], p["status"]) for p in await listed(client)] == [("immich", "reading")]
+
+
+async def test_an_unexpected_error_does_not_hold_up_the_rest(client, model):
+    model.error = RuntimeError("secret detail")
+    body = await send(client, photo("red"))
+    assert body["status"] == "failed" and "secret" not in body["error"]
+    model.error = None
+    assert (await send(client, photo("blue")))["status"] == "done"
+
+
+async def test_a_photo_cut_off_by_a_restart_is_read_without_the_poller(client, model, session_factory, users):
+    asset = uploads.asset_id(users["alice"].id, photo())
+    uploads.save(asset, photo())
+    async with session_factory() as s:
+        s.add(ImmichAsset(asset_id=asset, owner_id=users["alice"].id, album_id=uploads.ALBUM_ID, status="processing"))
+        await s.commit()
+    await ingest.resume_uploads()
+    assert [p["status"] for p in await listed(client)] == ["done"]
 
 
 @pytest.mark.parametrize("data", [b"", b"<html>not a photo</html>", b"%PDF-1.7 nope"])
@@ -177,7 +268,7 @@ async def test_too_large_is_refused(client, model, monkeypatch):
 
 
 async def test_overnight_pass_reads_the_stored_photo(client, model, session_factory, users):
-    await client.post("/api/uploads", content=photo())
+    await send(client, photo())
     asset = (await rows(session_factory, ImmichAsset))[0].asset_id
     model.books = [("Circe", "Madeline Miller", 0.95), ("Piranesi", "Susanna Clarke", 0.9)]
     stats = await refine.refine_asset(asset, users["alice"].id)
@@ -192,7 +283,7 @@ async def test_stored_photos_carry_no_metadata(client, model):
     exif.get_ifd(0x8825)[1] = "N"  # GPS
     data = photo(exif=exif)
     assert b"SecretPhone" in data
-    await client.post("/api/uploads", content=data)
+    await send(client, data)
     stored = files()[0].read_bytes()
     assert b"SecretPhone" not in stored and not Image.open(io.BytesIO(stored)).getexif()
 

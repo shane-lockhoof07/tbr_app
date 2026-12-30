@@ -3,11 +3,14 @@
  * Add books from photos: a cover, a shelf, or a screenshot of a list.
  *
  * Each photo is read by the server's vision model and its books go straight
- * onto To Be Read; unsure ones are flagged for review like any other.
+ * onto To Be Read; unsure ones are flagged for review like any other. The list
+ * below shows every photo being read, including those sent from another device.
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import api from '../services/api'
+import { useLivePhotos } from '../stores/photos'
+import { photoSummary } from '../utils/photos'
 
 const MAX_MB = 20
 
@@ -17,49 +20,63 @@ const hasCamera = window.matchMedia('(pointer: coarse)').matches
 const camera = ref(null)
 const picker = ref(null)
 const dragging = ref(false)
-const photos = ref([])
+const store = useLivePhotos()
+// Photos the server doesn't have yet, or wouldn't take.
+const sending = ref([])
+const stillSending = computed(() => sending.value.some((p) => p.status === 'queued' || p.status === 'sending'))
+const photos = computed(() => [...sending.value, ...store.photos])
 
 const queue = []
-let sending = false
+let busy = false
 let nextId = 0
 
 function add(files) {
   for (const file of files) {
-    photos.value.unshift({ id: nextId++, name: file.name || 'Photo', state: 'queued' })
+    sending.value.unshift({ id: nextId++, name: file.name || 'Photo', status: 'queued' })
     // The entry as the list holds it, so changing it updates the page.
-    queue.push([file, photos.value[0]])
+    queue.push([file, sending.value[0]])
   }
   send()
 }
 
-// One at a time: each photo is a model call, and a spending limit should stop
-// the next one rather than race it.
+// One at a time, so a phone on a slow connection finishes some of them rather
+// than half of each. Once sent, a photo is on the server's list instead.
 async function send() {
-  if (sending) return
-  sending = true
+  if (busy) return
+  busy = true
   while (queue.length) {
     const [file, photo] = queue.shift()
     if (file.size > MAX_MB * 1024 * 1024) {
-      Object.assign(photo, { state: 'error', message: `Too large: ${MAX_MB} MB at most.` })
+      Object.assign(photo, { status: 'failed', error: `Too large: ${MAX_MB} MB at most.` })
       continue
     }
-    photo.state = 'reading'
+    photo.status = 'sending'
     try {
       const result = await api.uploadPhoto(file)
-      Object.assign(photo, { state: result.status, books: result.books, owned: result.already_owned })
+      if (result.status === 'duplicate') {
+        Object.assign(photo, { status: 'duplicate', books: result.books })
+      } else {
+        await store.refresh()
+        sending.value = sending.value.filter((p) => p !== photo)
+      }
     } catch (e) {
       // The connection dropped, or a proxy gave up waiting, but the server may
-      // well have the photo and still be reading it.
+      // well have the photo.
       const lost = e.status === 0 || e.status === 504 || e.status === 524
       Object.assign(photo, {
-        state: 'error',
-        message: lost
-          ? 'Lost the connection. If the photo arrived, its books will still appear on your shelf.'
+        status: 'failed',
+        error: lost
+          ? 'Lost the connection. If the photo arrived, it will show up in this list.'
           : e.message,
       })
     }
   }
-  sending = false
+  busy = false
+}
+
+function sentAt(photo) {
+  const time = new Date(photo.added_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return photo.source === 'immich' ? `From Immich, ${time}` : `Sent ${time}`
 }
 
 function picked(event) {
@@ -70,21 +87,6 @@ function picked(event) {
 function dropped(event) {
   dragging.value = false
   add([...event.dataTransfer.files])
-}
-
-function summary(photo) {
-  if (photo.state === 'queued') return 'Waiting its turn…'
-  if (photo.state === 'reading') return 'Reading… this can take a minute.'
-  if (photo.state === 'waiting') {
-    return 'Saved. The local AI is busy, so its books will be added when it’s free.'
-  }
-  if (photo.state === 'duplicate') return 'You’ve added this photo before. Its books:'
-  if (photo.state === 'error') return photo.message
-  const owned = photo.owned
-    ? `${photo.owned} ${photo.owned === 1 ? 'book was' : 'books were'} already in your library.`
-    : ''
-  if (photo.books.length) return `Added to To Be Read. ${owned}`
-  return owned || 'No books found in this photo.'
 }
 </script>
 
@@ -132,23 +134,38 @@ function summary(photo) {
       </p>
     </div>
 
+    <p v-if="store.unfinished" class="mt-4 text-sm" style="color: var(--ink-soft)">
+      {{ store.unfinished }} {{ store.unfinished === 1 ? 'photo' : 'photos' }} still to be read.
+      <template v-if="!stillSending">You can leave this page, or follow along on another device.</template>
+    </p>
     <ul v-if="photos.length" class="mt-3 space-y-2" aria-live="polite">
       <li
         v-for="photo in photos"
-        :key="photo.id"
-        class="rounded-lg border px-4 py-3 text-sm"
+        :key="photo.asset_id ?? photo.id"
+        class="flex items-start gap-3 rounded-lg border px-4 py-3 text-sm"
         style="background: var(--panel); border-color: var(--edge)"
       >
-        <p class="font-medium truncate" style="color: var(--ink)">{{ photo.name }}</p>
-        <p :class="{ 'text-red-300': photo.state === 'error' }" :style="photo.state === 'error' ? undefined : { color: 'var(--ink-soft)' }">
-          {{ summary(photo) }}
-        </p>
-        <ul v-if="photo.books?.length" class="mt-1.5 space-y-0.5" style="color: var(--ink)">
-          <li v-for="book in photo.books" :key="book.id">
-            {{ book.title }}<span v-if="book.authors?.length" style="color: var(--ink-soft)"> by {{ book.authors.join(', ') }}</span>
-            <span v-if="book.needs_review" class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-300/25 text-amber-100">Needs review</span>
-          </li>
-        </ul>
+        <!-- The server keeps no file names; the picture says which one it is. -->
+        <img
+          v-if="photo.asset_id"
+          :src="api.assetThumbnailUrl(photo.asset_id, 'thumbnail')"
+          alt=""
+          loading="lazy"
+          class="w-12 h-16 flex-shrink-0 rounded object-cover"
+          style="background: var(--panel-strong)"
+        />
+        <div class="min-w-0 flex-1">
+          <p class="font-medium truncate" style="color: var(--ink)">{{ photo.name ?? sentAt(photo) }}</p>
+          <p :class="{ 'text-red-300': photo.status === 'failed' }" :style="photo.status === 'failed' ? undefined : { color: 'var(--ink-soft)' }">
+            {{ photoSummary(photo) }}
+          </p>
+          <ul v-if="photo.books?.length" class="mt-1.5 space-y-0.5" style="color: var(--ink)">
+            <li v-for="book in photo.books" :key="book.id">
+              {{ book.title }}<span v-if="book.authors?.length" style="color: var(--ink-soft)"> by {{ book.authors.join(', ') }}</span>
+              <span v-if="book.needs_review" class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-300/25 text-amber-100">Needs review</span>
+            </li>
+          </ul>
+        </div>
       </li>
     </ul>
   </section>
