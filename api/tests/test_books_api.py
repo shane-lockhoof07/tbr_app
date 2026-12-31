@@ -156,3 +156,20 @@ class TestList:
         assert [b["title"] for b in r["series"][0]["books"]] == ["One", "Two"]
         assert [b["title"] for b in r["standalone"]] == ["Solo"]
         assert r["total"] == 3
+
+
+async def test_the_list_reads_only_what_it_shows(client, engine):
+    """Descriptions are most of a book: the list of a large library never loads them."""
+    from sqlalchemy import event
+
+    await add(client, title="Circe", authors=["Madeline Miller"], description="long " * 500)
+    asked = []
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def _on_execute(_conn, _cur, statement, *_):
+        asked.append(statement)
+
+    r = await client.get("/api/books", params={"group_by_series": True})
+    assert [b["title"] for b in r.json()["standalone"]] == ["Circe"]
+    lists = [q for q in asked if "books.title" in q]
+    assert lists and not any("description" in q for q in lists)
