@@ -20,9 +20,6 @@ from app.services import images, ingest, uploads
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
 
-# Decoding a large photo takes a lot of memory: one at a time.
-_decoding = asyncio.Lock()
-
 # How long a photo stays in the list after it has been read, so someone who
 # comes back to it, or looks on another device, sees how it went.
 SHOW_FINISHED = timedelta(hours=1)
@@ -135,8 +132,7 @@ async def upload(
     await session.commit()  # release the database while the photo arrives
     original = await _body(request)
     try:
-        async with _decoding:
-            image, _ = await asyncio.to_thread(images.prepare, original, reencode=True)
+        image, _ = await asyncio.to_thread(images.prepare, original, reencode=True)
     except images.BadImage as exc:
         raise HTTPException(415, "That file isn't a photo this app can read (JPEG, PNG, WebP or HEIC)") from exc
 

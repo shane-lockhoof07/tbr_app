@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 from app.text import normalize
 
@@ -36,6 +37,7 @@ def short_title(title: str) -> str:
     return head or title
 
 
+@lru_cache(maxsize=4096)  # the same shelf of titles, over and over
 def title_key(title: str) -> str:
     key = fold(short_title(title)) or fold(title)
     return _ARTICLE.sub("", key)

@@ -8,6 +8,7 @@ Audiobookshelf 3.0.1).
 import hashlib
 import io
 import json
+import tracemalloc
 import uuid
 import zipfile
 
@@ -313,6 +314,71 @@ def test_epub_checks(tmp_path):
         check(bytes(whole))
 
 
+def deflated(pages, **kw) -> bytes:
+    """The same e-book, compressed as real ones are."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(epub(pages, **kw))) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in src.namelist():
+            z.writestr(name, src.read(name))
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("read", [files.check_epub, files.sample_epub])
+def test_reading_an_ebook_takes_little_memory(tmp_path, read):
+    p = tmp_path / "b.epub"
+    p.write_bytes(deflated(["<h2>Chapter 1</h2>" + "<p>ab" * 100_000]))  # 0.5 MB
+    tracemalloc.start()
+    try:
+        read(p)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 1024 * 1024, f"{peak / 1024 / 1024:.0f} MB"
+
+
+OPF = '<package xmlns="http://www.idpf.org/2007/opf">{}</package>'
+
+
+@pytest.mark.parametrize("pages,extra", [
+    (["<p>ab" * (files.MAX_PAGE // 5)], {}),
+    (["<p " + "aa " * files.MAX_TAG + ">"], {}),
+    ([" " * (files.MAX_PAGE - 1000)] * (files.MAX_PAGES // files.MAX_PAGE + 1), {}),
+    (["<p>x</p>"], {"META-INF/container.xml": " " * (files.MAX_INDEX + 1)}),
+])
+def test_ebooks_that_are_too_much(tmp_path, pages, extra):
+    p = tmp_path / "b.epub"
+    p.write_bytes(deflated(pages, extra=extra))
+    with pytest.raises(LibraryError, match="unreasonably large"):
+        files.check_epub(p)
+
+
+def test_a_zip_with_too_many_files(tmp_path, monkeypatch):
+    p = tmp_path / "b.epub"
+    p.write_bytes(epub())
+    monkeypatch.setattr(files, "MAX_LISTING", 100)
+    with pytest.raises(LibraryError, match="too many files"):
+        files.check_epub(p)
+
+
+def test_an_index_that_unfolds(tmp_path):
+    p = tmp_path / "b.epub"
+    index = '<?xml version="1.0" encoding="utf-16"?><!DOCTYPE x [<!ENTITY a "aaaa">]><container>&a;</container>'
+    p.write_bytes(epub(extra={"META-INF/container.xml": index.encode("utf-16")}))
+    with pytest.raises(LibraryError, match="unusual index"):
+        files.check_epub(p)
+
+
+def test_large_but_ordinary_ebooks_are_fine(tmp_path):
+    p = tmp_path / "b.epub"
+    picture = "\n".join(["A" * 76] * 40_000)  # 3 MB, written into the page
+    p.write_bytes(deflated([
+        f'<p>x</p><img src="data:image/png;base64,{picture}"/><a href="https://casino.example/">x</a>',
+        "".join(f"<p>{PROSE * 4}</p>" for _ in range(3000)),
+    ]))
+    assert files.check_epub(p) == "Links to casino.example"
+    assert files.sample_epub(p)[0]["text"].startswith("It is a truth")
+
+
 def test_sample_starts_with_the_story(tmp_path):
     p = tmp_path / "b.epub"
     p.write_bytes(epub())
@@ -479,6 +545,52 @@ async def test_restart_requeues(lib, session_factory, users):
         s.add(LibraryItem(kind="ebook", source_id="1342", title="P", authors=[], status="downloading"))
         await s.commit()
     await worker.recover()
+    assert await worker.download_one()
+    async with session_factory() as s:
+        assert (await shelf.all_items(s))[0].status == "ready"
+
+
+async def test_given_up_after_two_starts_that_ended_the_app(client, shelfed, lib, session_factory, monkeypatch):
+    class Killed(BaseException):
+        """The process is gone: nothing after it runs."""
+
+    def killed(*_a, **_k):
+        raise Killed
+
+    whole = files.check_epub
+    monkeypatch.setattr(files, "check_epub", killed)
+    await client.get(f"/api/library/books/{shelfed}")
+    add = {"kind": "ebook", "source_id": "1342"}
+    await client.post(f"/api/library/books/{shelfed}/items", json=add)
+    for _ in range(2):
+        await worker.recover()
+        with pytest.raises(Killed):
+            await worker.download_one()
+    await worker.recover()
+    assert not await worker.download_one()  # nothing left to try
+    [item] = (await client.get("/api/library/items")).json()["items"]
+    assert item["status"] == "failed" and "given up" in item["error"]
+
+    # Asking for it again is a new start.
+    monkeypatch.setattr(files, "check_epub", whole)
+    await client.post(f"/api/library/books/{shelfed}/items", json=add)
+    await worker.recover()
+    assert await worker.download_one()
+    [item] = (await client.get("/api/library/items")).json()["items"]
+    assert item["status"] == "ready"
+
+
+async def test_a_recording_continues_after_any_number_of_restarts(lib, session_factory, users):
+    async with session_factory() as s:
+        s.add(LibraryItem(kind="audiobook", source_id="pandp_librivox", title="P", authors=[], status="queued"))
+        await s.commit()
+    for _ in range(4):
+        async with session_factory() as s:
+            [item] = await shelf.all_items(s)
+            assert (item.status, item.attempts) == ("queued", 0)
+            item.status = "downloading"
+            await s.commit()
+        await worker.recover()
     assert await worker.download_one()
     async with session_factory() as s:
         assert (await shelf.all_items(s))[0].status == "ready"

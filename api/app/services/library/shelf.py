@@ -43,20 +43,42 @@ def rejected(row: BookLibrary, kind: str, found: dict) -> bool:
     return (row.answers or {}).get(f"{kind}:{found['id']}") is False
 
 
-def items_of(book: Book, row: BookLibrary, items: list[LibraryItem]) -> list[LibraryItem]:
-    """The downloads of this book. Somebody's own files belong to the book they
-    were added to, and to the same book on anybody else's shelf."""
-    ids = {
-        (kind.value, str(f["id"])) for kind in ItemKind for f in _found(row, kind.value) if is_same(row, kind.value, f)
-    }
-    return [i for i in items if (i.kind, i.source_id) in ids or (own.is_own(i.source_id) and _is_own_copy(book, row, i))]
+class Downloads:
+    """The downloads, kept so that those of one book are found without looking
+    at every one: the shelves ask about each book in turn."""
+
+    def __init__(self, items: list[LibraryItem]):
+        self._by_id = {(i.kind, i.source_id): i for i in items}
+        # Somebody's own files belong to a book by title, not by what was found.
+        self._own: dict[str, list[LibraryItem]] = {}
+        for i in items:
+            if own.is_own(i.source_id):
+                self._own.setdefault(matching.title_key(i.title), []).append(i)
+
+    def of(self, book: Book, row: BookLibrary) -> list[LibraryItem]:
+        """The downloads of this book. Somebody's own files belong to the book they
+        were added to, and to the same book on anybody else's shelf."""
+        mine = {
+            (kind.value, str(f["id"])) for kind in ItemKind for f in _found(row, kind.value) if is_same(row, kind.value, f)
+        }
+        if self._own:
+            answers = row.answers or {}
+            for key, same in answers.items():
+                kind, _, source_id = key.partition(":")
+                if same and own.is_own(source_id):
+                    mine.add((kind, source_id))
+            for i in self._own.get(matching.title_key(book.title), ()):
+                if f"{i.kind}:{i.source_id}" not in answers and _is_same_book(book, i):
+                    mine.add((i.kind, i.source_id))
+        return sorted((self._by_id[m] for m in mine if m in self._by_id), key=lambda i: i.id)
 
 
-def _is_own_copy(book: Book, row: BookLibrary, item: LibraryItem) -> bool:
-    answer = (row.answers or {}).get(f"{item.kind}:{item.source_id}")
-    if answer is not None:
-        return answer
+def _is_same_book(book: Book, item: LibraryItem) -> bool:
     return matching.compare(book.title, book.authors or [], item.title, item.authors or []) == "sure"
+
+
+def items_of(book: Book, row: BookLibrary, items: list[LibraryItem]) -> list[LibraryItem]:
+    return Downloads(items).of(book, row)
 
 
 async def all_items(session: AsyncSession) -> list[LibraryItem]:
@@ -153,20 +175,27 @@ async def detail(session: AsyncSession, book: Book) -> dict:
 
 async def overview(session: AsyncSession, user: User) -> dict:
     """One line per book, for the badges, and the finished books to ask about."""
-    items = await all_items(session)
+    downloads = Downloads(await all_items(session))
+    # Only these columns: this runs for the whole library, each time it is opened.
+    rows = await session.execute(
+        select(
+            Book.id, Book.title, Book.authors,
+            BookLibrary.ebooks, BookLibrary.audiobooks, BookLibrary.answers, BookLibrary.ask_keep,
+        ).join(BookLibrary, BookLibrary.book_id == Book.id).where(Book.owner_id == user.id)
+    )
     books, ask = {}, []
-    for book, row in await rows_of(session, user.id):
-        mine = items_of(book, row, items)
+    for row in rows:
+        mine = downloads.of(row, row)
         ready = {i.kind for i in mine if i.status == ItemStatus.ready.value}
         entry = {
             "ebook": _state(row, "ebook", mine, ready),
             "audiobook": _state(row, "audiobook", mine, ready),
         }
         if entry["ebook"] or entry["audiobook"]:
-            books[str(book.id)] = entry
+            books[str(row.id)] = entry
         if row.ask_keep and ready:
             ask.append({
-                "book_id": str(book.id), "title": book.title,
+                "book_id": str(row.id), "title": row.title,
                 "items": [item_out(i) for i in mine if i.status == ItemStatus.ready.value],
             })
     return {"books": books, "ask_keep": ask}
@@ -227,8 +256,9 @@ async def apply_readings(
         if not (started or finished):
             continue
         rows = rows if rows is not None else await rows_of(session, user_id)
+        this = Downloads([item])
         for book, row in rows:
-            if item in items_of(book, row, [item]):
+            if this.of(book, row):
                 _move(book, row, kind, now, finished=reading.finished)
 
 
@@ -288,5 +318,5 @@ async def add(session: AsyncSession, book: Book, kind: str, source_id: str, user
         )
         session.add(item)
     elif item.status == ItemStatus.failed.value:
-        item.status, item.error, item.done_bytes = ItemStatus.queued.value, None, 0
+        item.status, item.error, item.done_bytes, item.attempts = ItemStatus.queued.value, None, 0, 0
     return item

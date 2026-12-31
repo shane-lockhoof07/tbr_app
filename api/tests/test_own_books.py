@@ -9,8 +9,8 @@ import pytest
 from sqlalchemy import select, update
 
 from app.models.book import Book, utcnow
-from app.models.library import LibraryItem
-from app.services.library import LibraryError, files, own, worker
+from app.models.library import BookLibrary, LibraryItem
+from app.services.library import LibraryError, files, matching, own, worker
 from tests.test_library import epub, lib, shelfed, web  # noqa: F401 (fixtures)
 
 MP3 = b"ID3\x04\x00" + b"\0" * 300
@@ -199,6 +199,39 @@ async def test_it_is_on_the_same_book_of_somebody_else(client, bob_client, shelf
     assert [i["id"] for i in (await client.get(f"/api/library/books/{shelfed}")).json()["items"]] == [item["id"]]
 
 
+async def test_the_overview_compares_only_the_same_title(client, shelfed, users, session_factory, monkeypatch):
+    """Its cost was books times downloads: 9 s for 2,000 books and 100 own files."""
+    async with session_factory() as s:
+        for n in range(30):
+            book = Book(owner_id=users["alice"].id, title=f"Volume {n}", authors=["Jane Austen"])
+            s.add(book)
+            await s.flush()
+            s.add(BookLibrary(book_id=book.id, lookup_key="", ebooks=[], audiobooks=[], answers={}))
+            s.add(LibraryItem(kind="ebook", source_id=f"own-{n}", title=f"Volume {n}", authors=["Jane Austen"], status="ready"))
+            s.add(LibraryItem(kind="audiobook", source_id=f"own-a{n}", title=f"volume {n}", authors=["Someone Else"], status="ready"))
+        await s.commit()
+    calls = []
+    compare = matching.compare
+    monkeypatch.setattr(matching, "compare", lambda *a: calls.append(a) or compare(*a))
+    books = (await client.get("/api/library")).json()["books"]
+    assert len(books) == 30 and all(b == {"ebook": "have", "audiobook": None} for b in books.values())
+    assert len(calls) == 60
+
+
+async def test_an_answer_about_own_files_wins(client, shelfed, users, session_factory):
+    ids = {}
+    async with session_factory() as s:
+        for title, answers in [("One", {"ebook:own-1": False}), ("Another", {"ebook:own-1": True}), ("Third", {})]:
+            book = Book(owner_id=users["alice"].id, title=title, authors=["Jane Austen"])
+            s.add(book)
+            await s.flush()
+            ids[title] = str(book.id)
+            s.add(BookLibrary(book_id=book.id, lookup_key="", ebooks=[], audiobooks=[], answers=answers))
+        s.add(LibraryItem(kind="ebook", source_id="own-1", title="One", authors=["Jane Austen"], status="ready"))
+        await s.commit()
+    assert list((await client.get("/api/library")).json()["books"]) == [ids["Another"]]
+
+
 async def test_forgotten_uploads_are_tidied(client, shelfed, session_factory):
     n = (await start(client, shelfed, "ebook", {"a.epub": b"12345"})).json()["item_id"]
     await worker._tidy()
@@ -209,6 +242,26 @@ async def test_forgotten_uploads_are_tidied(client, shelfed, session_factory):
     await worker._tidy()
     assert not own.folder(n).exists()
     assert (await client.get("/api/library/items")).json()["items"] == []
+
+
+async def test_given_up_files_are_deleted(client, shelfed, session_factory):
+    r = await start(client, shelfed, "ebook", {"a.epub": epub()})
+    item_id = r.json()["item_id"]
+    async with session_factory() as s:
+        await s.execute(update(LibraryItem).values(status="downloading", attempts=worker.MAX_ATTEMPTS))
+        await s.commit()
+    await worker.recover()
+    assert not own.folder(item_id).exists()
+    [item] = (await client.get("/api/library/items")).json()["items"]
+    assert item["status"] == "failed"
+
+
+def test_lzma_is_refused(tmp_path):
+    p = tmp_path / "a.zip"
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_LZMA) as z:
+        z.writestr("a.mp3", MP3)
+    with pytest.raises(LibraryError, match="compressed in a way"):
+        files.open_zip(p)
 
 
 def test_a_zip_that_lies_about_its_size(tmp_path):

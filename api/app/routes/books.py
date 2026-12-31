@@ -39,6 +39,11 @@ router = APIRouter(prefix="/api/books", tags=["books"])
 # rendering of two boolean columns ("is_read = 1 OR ...") would not match.
 FINISHED = literal_column("(books.is_read OR books.is_listened)", Integer)
 
+# Just what the list shows. Loading whole books, descriptions included, and
+# then copying these out of them took most of the time of a large library.
+SUMMARY = tuple(BookSummary.model_fields)
+SUMMARY_COLUMNS = [getattr(Book, name) for name in SUMMARY]
+
 
 def _apply_sort(stmt: Select, sort: Sort) -> Select:
     """Order the query.
@@ -180,24 +185,24 @@ async def list_books(
     # title), and without a total order the list shuffles between requests.
     stmt = _apply_sort(
         _apply_filters(
-            select(Book).where(Book.owner_id == owner_id), filter, needs_review, q
+            select(*SUMMARY_COLUMNS).where(Book.owner_id == owner_id), filter, needs_review, q
         ),
         sort,
     ).order_by(Book.id)
-    books = list((await session.execute(stmt)).scalars().all())
+    books = [BookSummary.model_validate(dict(zip(SUMMARY, row))) for row in await session.execute(stmt)]
     counts = await _counts(session, owner_id)
 
     if not group_by_series:
         return BookList(
-            books=[BookSummary.model_validate(b) for b in books],
+            books=books,
             total=len(books),
             counts=counts,
         )
 
     # Group in Python rather than SQL: the result set is already fully materialized,
     # and this preserves the sort order the query established for series ordering.
-    series: dict[str, list[Book]] = {}
-    standalone: list[Book] = []
+    series: dict[str, list[BookSummary]] = {}
+    standalone: list[BookSummary] = []
     for book in books:
         if book.series_name:
             series.setdefault(book.series_name, []).append(book)
@@ -207,17 +212,14 @@ async def list_books(
     groups = [
         SeriesGroup(
             name=name,
-            books=[
-                BookSummary.model_validate(b)
-                for b in sorted(items, key=lambda b: (b.series_position or 0))
-            ],
+            books=sorted(items, key=lambda b: (b.series_position or 0)),
         )
         for name, items in series.items()
     ]
 
     return GroupedBookList(
         series=groups,
-        standalone=[BookSummary.model_validate(b) for b in standalone],
+        standalone=standalone,
         total=len(books),
         counts=counts,
     )

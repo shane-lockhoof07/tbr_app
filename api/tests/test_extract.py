@@ -6,7 +6,26 @@ which is where malformed or partial responses have to be survived.
     python -m pytest tests/test_extract.py
 """
 
+import threading
+
+import pytest
+
+from app.services import extract, images
 from app.services.extract import _media_type, parse_tool_input
+
+
+async def test_photos_are_decoded_beside_the_event_loop(monkeypatch):
+    """Or every request waits while a large one is made smaller."""
+    where = []
+
+    def prepare(_data):
+        where.append(threading.current_thread())
+        raise images.BadImage("no")
+
+    monkeypatch.setattr(images, "prepare", prepare)
+    with pytest.raises(extract.ExtractionUnavailable):
+        await extract.extract_books(b"x", user_id=None)
+    assert where and where[0] is not threading.main_thread()
 
 
 class TestParseToolInput:

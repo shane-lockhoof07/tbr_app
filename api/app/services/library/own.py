@@ -33,6 +33,7 @@ MAX_BYTES = {
 }
 AUDIO = {".mp3", ".m4b", ".m4a"}
 COVERS = {".jpg", ".jpeg", ".png"}
+MAX_COVER = 20 * 1024 * 1024
 ACCEPTED = {ItemKind.ebook.value: {".epub", ".zip"}, ItemKind.audiobook.value: AUDIO | {".zip"}}
 _PROTECTED = {
     ".aax": "Audible", ".aaxc": "Audible", ".aa": "Audible", ".acsm": "Adobe",
@@ -153,11 +154,11 @@ def _check_audio(path: Path, suffix: str) -> None:
 
 
 def _check_epub_protection(path: Path) -> None:
-    with zipfile.ZipFile(path) as z:
+    with files.open_zip(path) as z:
         names = set(z.namelist())
         if "META-INF/encryption.xml" not in names:
             return
-        root = files._xml(files._read(z, "META-INF/encryption.xml"))
+        root = files.read_index(z, "META-INF/encryption.xml")
         methods = {
             e.get("Algorithm") for e in root.iter() if e.tag.rsplit("}", 1)[-1] == "EncryptionMethod"
         }
@@ -198,7 +199,7 @@ def _room(kind: str, infos: list[zipfile.ZipInfo]) -> None:
 def _prepare_ebook(work: Path, out: Path, listed: list[dict], title: str) -> str | None:
     source, target = work / "in-0", out / f"{files.safe_name(title)}.epub"
     if _suffix(listed[0]["name"]) == ".zip":
-        with zipfile.ZipFile(source) as z:
+        with files.open_zip(source) as z:
             found = _wanted(z, {".epub"})
             if len(found) != 1:
                 raise LibraryError(
@@ -227,11 +228,11 @@ def _prepare_audiobook(work: Path, out: Path, listed: list[dict]) -> None:
         if _suffix(f["name"]) != ".zip":
             tracks.append((f["name"], source))
             continue
-        with zipfile.ZipFile(source) as z:
+        with files.open_zip(source) as z:
             infos = _wanted(z, AUDIO)
             covers = _wanted(z, COVERS)
             covers = sorted(covers, key=lambda i: ("cover" not in i.filename.lower(), i.filename))[:1]
-            covers = [i for i in covers if i.file_size < files.MAX_PAGE]
+            covers = [i for i in covers if i.file_size < MAX_COVER]
             if not infos:
                 raise LibraryError("There are no MP3, M4B or M4A files in that ZIP file")
             _room(ItemKind.audiobook.value, infos + covers)
