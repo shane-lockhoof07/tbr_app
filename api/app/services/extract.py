@@ -22,6 +22,7 @@ understood after the fact rather than guessed at.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -262,7 +263,7 @@ async def extract_books(
     policy runs first".
     """
     try:
-        image, media_type = images.prepare(image)
+        image, media_type = await asyncio.to_thread(images.prepare, image)
     except images.BadImage as exc:
         raise ExtractionUnavailable(str(exc), "bad_image") from exc
 

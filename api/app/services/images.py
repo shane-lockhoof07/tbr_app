@@ -11,6 +11,7 @@ the long side anyway, so larger uploads cost bandwidth for nothing).
 from __future__ import annotations
 
 import io
+import threading
 
 import pillow_heif
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -29,12 +30,18 @@ ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "HEIF", "MPO"}
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 
+# Decoding a large photo takes a lot of memory: one at a time.
+_decoding = threading.Lock()
+
+
 class BadImage(ValueError):
     pass
 
 
 def prepare(data: bytes, *, reencode: bool = False) -> tuple[bytes, str]:
     """Return (bytes, media type) safe to send to a model, or raise BadImage.
+
+    Takes up to a second or more on a small computer: call it in a thread.
 
     `reencode` never passes the original through, so what comes back is always
     a JPEG without the photo's metadata (where it was taken, for one).
@@ -43,6 +50,11 @@ def prepare(data: bytes, *, reencode: bool = False) -> tuple[bytes, str]:
         raise BadImage("empty file")
     if len(data) > MAX_BYTES:
         raise BadImage(f"image is {len(data) // 1_000_000} MB; the limit is {MAX_BYTES // 1_000_000} MB")
+    with _decoding:
+        return _prepare(data, reencode)
+
+
+def _prepare(data: bytes, reencode: bool) -> tuple[bytes, str]:
     try:
         with Image.open(io.BytesIO(data)) as probe:
             fmt = probe.format
