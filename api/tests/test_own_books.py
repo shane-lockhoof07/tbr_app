@@ -211,6 +211,26 @@ async def test_forgotten_uploads_are_tidied(client, shelfed, session_factory):
     assert (await client.get("/api/library/items")).json()["items"] == []
 
 
+async def test_given_up_files_are_deleted(client, shelfed, session_factory):
+    r = await start(client, shelfed, "ebook", {"a.epub": epub()})
+    item_id = r.json()["item_id"]
+    async with session_factory() as s:
+        await s.execute(update(LibraryItem).values(status="downloading", attempts=worker.MAX_ATTEMPTS))
+        await s.commit()
+    await worker.recover()
+    assert not own.folder(item_id).exists()
+    [item] = (await client.get("/api/library/items")).json()["items"]
+    assert item["status"] == "failed"
+
+
+def test_lzma_is_refused(tmp_path):
+    p = tmp_path / "a.zip"
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_LZMA) as z:
+        z.writestr("a.mp3", MP3)
+    with pytest.raises(LibraryError, match="compressed in a way"):
+        files.open_zip(p)
+
+
 def test_a_zip_that_lies_about_its_size(tmp_path):
     data = zipped({"a.mp3": MP3 * 50})
     with zipfile.ZipFile(io.BytesIO(data)) as z:

@@ -13,12 +13,14 @@ from __future__ import annotations
 import posixpath
 import re
 import shutil
+import threading
 import unicodedata
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 from app.config import settings
 from app.models.library import ItemKind
@@ -28,7 +30,20 @@ FOLDERS = {ItemKind.ebook.value: "ebooks", ItemKind.audiobook.value: "audiobooks
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 # What an EPUB may unpack to. The largest illustrated ones are about 100 MB.
 MAX_UNPACKED = 1024 * 1024 * 1024
-MAX_PAGE = 20 * 1024 * 1024
+# Everything below keeps the memory needed to look at a book small, whatever is
+# in it: a parsed page takes many times the room of the page itself.
+MAX_PAGE = 5 * 1024 * 1024
+MAX_PAGES = 64 * 1024 * 1024  # all of them together; a long novel is 2 MB
+MAX_TAG = 256 * 1024
+PIECE = 64 * 1024
+MAX_INDEX = 2 * 1024 * 1024
+MAX_LISTING = 4 * 1024 * 1024  # the ZIP's own list of files, enough for 30,000
+MAX_SITES = 1000
+# A sample looks no further than this for where the story starts.
+SAMPLE_BLOCKS = 20_000
+SAMPLE_LETTERS = 4_000_000
+# One book at a time, or the limits above would count for each of them.
+_reading = threading.Lock()
 # Links these books are expected to have.
 EXPECTED_SITES = (
     "gutenberg.org", "pglaf.org", "gutenberg.net", "ibiblio.org", "archive.org", "pgdp.net",
@@ -144,26 +159,53 @@ def epub_file(relative: str) -> Path:
 
 
 # ------------------------------------------------------------------- EPUBs --
-def _read(z: zipfile.ZipFile, name: str) -> bytes:
-    if z.getinfo(name).file_size > MAX_PAGE:
+def open_zip(path: Path) -> zipfile.ZipFile:
+    """Open a ZIP whose list of files is a reasonable size. ZipFile reads that
+    list whole, and keeps far more in memory than it takes in the file."""
+    with open(path, "rb") as f:
+        # The same function ZipFile finds the list with, so both see the same one.
+        end = zipfile._EndRecData(f)
+    if end and end[zipfile._ECD_SIZE] > MAX_LISTING:
+        raise LibraryError("There are too many files in that ZIP file")
+    z = zipfile.ZipFile(path)
+    # LZMA reserves as much memory as the file asks for. Nothing makes books with it.
+    if any(i.compress_type == zipfile.ZIP_LZMA for i in z.infolist()):
+        z.close()
+        raise LibraryError("That file is compressed in a way this can't open")
+    return z
+
+
+def _read(z: zipfile.ZipFile, name: str, limit: int) -> bytes:
+    if z.getinfo(name).file_size > limit:
         raise LibraryError("A page in that e-book is unreasonably large")
     return z.read(name)
 
 
-def _xml(data: bytes) -> ElementTree.Element:
-    if b"<!ENTITY" in data:
+def read_index(z: zipfile.ZipFile, name: str) -> ElementTree.Element:
+    data = _read(z, name, MAX_INDEX)
+
+    def refuse(*_):
         raise LibraryError("That e-book has an unusual index and was not opened")
+
+    # Once over without keeping anything: a declared entity can unfold into far
+    # more than the file holds.
+    look = expat.ParserCreate()
+    look.EntityDeclHandler = refuse
+    try:
+        look.Parse(data, True)
+    except expat.ExpatError as exc:
+        raise ElementTree.ParseError(str(exc)) from exc
     return ElementTree.fromstring(data)
 
 
 def _spine(z: zipfile.ZipFile) -> list[str]:
     """The pages, in reading order."""
     ns = {"c": "urn:oasis:names:tc:opendocument:xmlns:container", "o": "http://www.idpf.org/2007/opf"}
-    rootfile = _xml(_read(z, "META-INF/container.xml")).find(".//c:rootfile", ns)
+    rootfile = read_index(z, "META-INF/container.xml").find(".//c:rootfile", ns)
     if rootfile is None:
         raise LibraryError("That is not a readable e-book")
     opf = rootfile.get("full-path") or ""
-    package = _xml(_read(z, opf))
+    package = read_index(z, opf)
     hrefs = {i.get("id"): i.get("href") or "" for i in package.iterfind(".//o:manifest/o:item", ns)}
     base, names = posixpath.dirname(opf), set(z.namelist())
     pages = []
@@ -176,9 +218,27 @@ def _spine(z: zipfile.ZipFile) -> list[str]:
     return pages
 
 
+class _Links(HTMLParser):
+    """Every site a page links to (added to `sites`), and whether it has scripts."""
+
+    def __init__(self, sites: set[str]):
+        super().__init__(convert_charrefs=True)
+        self.sites = sites
+        self.scripts = False
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if not value or name not in ("href", "src", "action") or (name == "href" and tag == "link"):
+                continue
+            parts = urlsplit(value)
+            if parts.scheme in ("http", "https") and parts.hostname and len(self.sites) < MAX_SITES:
+                self.sites.add(parts.hostname.lower())
+        if tag == "script":
+            self.scripts = True
+
+
 class _Page(HTMLParser):
-    """The text blocks of a page, without Gutenberg's own header and footer,
-    and every site it links to."""
+    """The text blocks of a page, without Gutenberg's own header and footer."""
 
     BLOCKS = {"p", "h1", "h2", "h3", "h4", "li", "blockquote"}
     # Tables are nearly always the contents or a list of illustrations.
@@ -188,22 +248,12 @@ class _Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.blocks: list[tuple[str, str]] = []
-        self.sites: set[str] = set()
-        self.scripts = False
         self._text: list[str] = []
         self._tag: str | None = None
         self._skip = 0  # how deep inside something that is not the book's text
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        for name in ("href", "src", "action"):
-            if name == "href" and tag == "link":
-                continue
-            parts = urlsplit(attrs.get(name) or "")
-            if parts.scheme in ("http", "https") and parts.hostname:
-                self.sites.add(parts.hostname.lower())
-        if tag == "script":
-            self.scripts = True
         if tag in self.VOID:
             if tag == "br":
                 self._text.append(" ")
@@ -235,7 +285,7 @@ class _Page(HTMLParser):
 
     def _flush(self):
         text = " ".join("".join(self._text).split())
-        if text:
+        if text and len(self.blocks) < SAMPLE_BLOCKS:
             self.blocks.append((self._tag or "p", text))
         self._text, self._tag = [], None
 
@@ -244,27 +294,40 @@ class _Page(HTMLParser):
         self._flush()
 
 
-def _parse(z: zipfile.ZipFile, name: str) -> _Page:
-    page = _Page()
-    page.feed(_read(z, name).decode("utf-8", errors="replace"))
+# A picture written into the page itself. Of no interest here, and it can be large.
+_INLINE = re.compile(r"data:[\w/+.-]+;base64,[^\"'<>]{1000,}")
+
+
+def _parse(z: zipfile.ZipFile, name: str, page: HTMLParser) -> None:
+    text = _read(z, name, MAX_PAGE).decode("utf-8", errors="replace")
+    text = _INLINE.sub("data:", text)
+    # In pieces: what the parser holds on to is then a tag that hasn't ended yet.
+    # (It may wait for twice as much before it looks, so this is not exact.)
+    for i in range(0, len(text), PIECE):
+        page.feed(text[i : i + PIECE])
+        if len(page.rawdata) > MAX_TAG:
+            raise LibraryError("A page in that e-book is unreasonably large")
     page.close()
-    return page
 
 
 def check_epub(path: Path, *, own: bool = False) -> str | None:
     """Raise if it is broken; return a warning if it has scripts or links
     somewhere odd. A bought book links to its publisher, which isn't odd."""
     try:
-        with zipfile.ZipFile(path) as z:
+        with _reading, open_zip(path) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
                 raise LibraryError("That e-book is unreasonably large")
             damaged = z.testzip()
             if damaged:
                 raise LibraryError(f"That e-book is damaged ({damaged})")
-            sites, scripts = set(), False
-            for name in _spine(z):
-                page = _parse(z, name)
-                sites |= page.sites
+            pages = set(_spine(z))
+            if sum(z.getinfo(name).file_size for name in pages) > MAX_PAGES:
+                raise LibraryError("That e-book is unreasonably large")
+            sites: set[str] = set()
+            scripts = False
+            for name in pages:
+                page = _Links(sites)
+                _parse(z, name, page)
                 scripts = scripts or page.scripts
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as exc:
         raise LibraryError("That is not a readable e-book") from exc
@@ -282,11 +345,17 @@ def sample_epub(path: Path, limit: int = 7000) -> list[dict]:
     """The opening pages: where the prose starts, not the title page or the
     table of contents."""
     blocks: list[tuple[str, str]] = []
+    letters = 0
     try:
-        with zipfile.ZipFile(path) as z:
+        with _reading, open_zip(path) as z:
             # Far enough to get past a long introduction.
             for name in _spine(z)[:12]:
-                blocks += _parse(z, name).blocks
+                page = _Page()
+                _parse(z, name, page)
+                blocks += page.blocks[: SAMPLE_BLOCKS - len(blocks)]
+                letters += sum(len(text) for _, text in page.blocks)
+                if len(blocks) >= SAMPLE_BLOCKS or letters >= SAMPLE_LETTERS:
+                    break
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as exc:
         raise LibraryError("That e-book could not be opened") from exc
     out, used = [], 0

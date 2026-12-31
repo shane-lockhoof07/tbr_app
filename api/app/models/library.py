@@ -106,6 +106,9 @@ class LibraryItem(Base):
         BigInteger, nullable=False, default=0, server_default=text("0")
     )
     error: Mapped[str | None] = mapped_column(Text)
+    # Starts since somebody asked for it. One that keeps ending with the app
+    # going down is given up on (services/library/worker.py, recover).
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     # Worth knowing before opening it, e.g. links to unexpected sites.
     warning: Mapped[str | None] = mapped_column(Text)
     # Its id in Kavita (library/series) or Audiobookshelf, once seen there.

@@ -31,6 +31,7 @@ READERS_EVERY = 300
 UPKEEP_EVERY = 60
 SAMPLES_KEPT = 24 * 3600
 UPLOADS_KEPT = timedelta(days=7)  # to continue one that was cut off
+MAX_ATTEMPTS = 2
 
 _wake = asyncio.Event()
 _removed: set[int] = set()  # taken away while downloading
@@ -57,14 +58,30 @@ async def _set(item_id: int, **values) -> bool:
 
 
 async def recover() -> None:
-    """A download cut off by a restart starts again (audiobooks continue)."""
+    """A download cut off by a restart starts again (audiobooks continue).
+
+    Unless that happened before: then it may be the book that ended the app,
+    and trying it at every start would never let the app stay up."""
     async with library.sessionmaker() as s:
-        await s.execute(
-            update(LibraryItem)
-            .where(LibraryItem.status == ItemStatus.downloading.value)
-            .values(status=ItemStatus.queued.value)
-        )
+        items = (
+            await s.execute(select(LibraryItem).where(LibraryItem.status == ItemStatus.downloading.value))
+        ).scalars().all()
+        given_up = []
+        for item in items:
+            if item.attempts < MAX_ATTEMPTS:
+                item.status = ItemStatus.queued.value
+                continue
+            log.error("library: giving up on %s %s after %s attempts", item.kind, item.source_id, item.attempts)
+            item.status = ItemStatus.failed.value
+            item.error = "The app stopped each time it tried this one, so it was given up on"
+            if own.is_own(item.source_id):
+                given_up.append(item.id)
         await s.commit()
+    for item_id in given_up:
+        try:
+            await asyncio.to_thread(own.discard, item_id)
+        except LibraryError:
+            pass  # no library folder just now
 
 
 async def download_one() -> bool:
@@ -82,6 +99,10 @@ async def download_one() -> bool:
         if item is None:
             return False
         item.status, item.error, item.done_bytes = ItemStatus.downloading.value, None, 0
+        # A recording is only passed to the disk, and continues where it was, so
+        # any number of restarts is fine. Files that get opened here are counted.
+        if own.is_own(item.source_id) or item.kind == ItemKind.ebook.value:
+            item.attempts += 1
         extra = await _found_details(s, item)
         await s.commit()
 

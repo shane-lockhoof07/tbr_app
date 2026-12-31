@@ -288,5 +288,5 @@ async def add(session: AsyncSession, book: Book, kind: str, source_id: str, user
         )
         session.add(item)
     elif item.status == ItemStatus.failed.value:
-        item.status, item.error, item.done_bytes = ItemStatus.queued.value, None, 0
+        item.status, item.error, item.done_bytes, item.attempts = ItemStatus.queued.value, None, 0, 0
     return item
