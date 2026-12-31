@@ -51,8 +51,14 @@ class _Cancelled(Exception):
 
 # --------------------------------------------------------------- downloads --
 async def _set(item_id: int, **values) -> bool:
+    """False if it was removed. A new item may have its number by then, but
+    that one is still waiting: only one is downloading at a time."""
     async with library.sessionmaker() as s:
-        result = await s.execute(update(LibraryItem).where(LibraryItem.id == item_id).values(**values))
+        result = await s.execute(
+            update(LibraryItem)
+            .where(LibraryItem.id == item_id, LibraryItem.status == ItemStatus.downloading.value)
+            .values(**values)
+        )
         await s.commit()
     return result.rowcount == 1
 
@@ -75,11 +81,11 @@ async def recover() -> None:
             item.status = ItemStatus.failed.value
             item.error = "The app stopped each time it tried this one, so it was given up on"
             if own.is_own(item.source_id):
-                given_up.append(item.id)
+                given_up.append(item)
         await s.commit()
-    for item_id in given_up:
+    for item in given_up:
         try:
-            await asyncio.to_thread(own.discard, item_id)
+            await asyncio.to_thread(own.discard, own.folder(item))
         except LibraryError:
             pass  # no library folder just now
 
@@ -106,7 +112,7 @@ async def download_one() -> bool:
         extra = await _found_details(s, item)
         await s.commit()
 
-    work = own.folder(item.id)
+    work = waiting = own.folder(item)
     mine = own.is_own(item.source_id)
     last = 0.0
 
@@ -123,7 +129,7 @@ async def download_one() -> bool:
         files.need_folder()
         work.mkdir(exist_ok=True)
         if mine:
-            work, warning = await asyncio.to_thread(own.prepare, item.id, item.kind, item.title)
+            work, warning = await asyncio.to_thread(own.prepare, work, item.kind, item.title)
         elif item.kind == ItemKind.ebook.value:
             files.need_space(fetch.MAX_EBOOK_MB * 1024 * 1024)
             target = work / f"{files.safe_name(item.title)}.epub"
@@ -136,7 +142,7 @@ async def download_one() -> bool:
         folder = files.folder_for(item.kind, item.source_id, item.title, item.authors)
         size = await asyncio.to_thread(files.publish, work, folder)
         if mine:
-            await asyncio.to_thread(own.discard, item.id)
+            await asyncio.to_thread(own.discard, waiting)
         kept = await _set(
             item.id, status=ItemStatus.ready.value, path=folder, size_bytes=size, done_bytes=size,
             warning=warning, ready_at=datetime.now(timezone.utc),
@@ -147,11 +153,11 @@ async def download_one() -> bool:
         log.info("library: %s %s is ready (%.1f MB)", item.kind, item.source_id, size / 1e6)
         await scan(item.kind)
     except _Cancelled:
-        await asyncio.to_thread(own.discard if mine else fetch.clear, item.id if mine else work)
+        await asyncio.to_thread(own.discard, waiting)
     except LibraryError as exc:
         # The folder stays: a recording continues from the tracks it has.
         if mine:
-            await asyncio.to_thread(own.discard, item.id)
+            await asyncio.to_thread(own.discard, waiting)
         await _set(item.id, status=ItemStatus.failed.value, error=str(exc))
     except Exception as exc:  # noqa: BLE001 - one bad book must not stop the rest
         log.exception("library: downloading %s %s", item.kind, item.source_id)
@@ -294,12 +300,13 @@ async def look_up_recordings(limit: int = AUDIO_PER_PASS) -> int:
     return len(ids)
 
 
-def clean_staging(kept: set[int]) -> None:
+def clean_staging(kept: set[str]) -> None:
     now = time.time()
     for path in files.staging().iterdir():
-        if path.name.startswith("item-") and int(path.name[5:]) in kept:
+        if path.name in kept:
             continue
-        if path.name.startswith("item-") or now - path.stat().st_mtime > SAMPLES_KEPT:
+        # "item-" is how these folders were named up to version 1.5.1.
+        if path.name.startswith(("book-", "item-")) or now - path.stat().st_mtime > SAMPLES_KEPT:
             shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
 
 
@@ -313,9 +320,12 @@ async def _tidy() -> None:
         )
         await s.commit()
         # Everything but the ready ones may still be using its folder.
-        kept = set((
-            await s.execute(select(LibraryItem.id).where(LibraryItem.status != ItemStatus.ready.value))
-        ).scalars())
+        kept = {
+            own.folder(item).name
+            for item in (
+                await s.execute(select(LibraryItem).where(LibraryItem.status != ItemStatus.ready.value))
+            ).scalars()
+        }
     await asyncio.to_thread(clean_staging, kept)
 
 

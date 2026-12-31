@@ -98,7 +98,9 @@ async def remove_item(
             409, detail={"message": f"{' and '.join(others)} is partway through this", "readers": others}
         )
     kind, path = item.kind, item.path
-    waiting = own.is_own(item.source_id) and item.status in (ItemStatus.uploading.value, ItemStatus.queued.value)
+    # One that is downloading is cleared away by the worker, once it has stopped.
+    waiting = item.status not in (ItemStatus.downloading.value, ItemStatus.ready.value)
+    work = own.folder(item)
     if path:
         try:
             files.need_folder()
@@ -113,7 +115,7 @@ async def remove_item(
     await session.delete(item)
     await session.commit()
     if waiting:
-        await asyncio.to_thread(own.discard, item_id)
+        await asyncio.to_thread(own.discard, work)
     if path:
         try:
             await asyncio.to_thread(files.remove, path)
@@ -203,10 +205,11 @@ class OwnFiles(BaseModel):
 
 
 async def _upload_state(item: LibraryItem) -> dict:
-    listed = await asyncio.to_thread(own.announced, item.id)
+    work = own.folder(item)
+    listed = await asyncio.to_thread(own.announced, work)
     return {
         "item_id": item.id, "chunk": own.CHUNK,
-        "received": await asyncio.to_thread(own.received, item.id, len(listed)),
+        "received": await asyncio.to_thread(own.received, work, len(listed)),
     }
 
 
@@ -229,13 +232,13 @@ async def start_upload(
             continue
         if item.status == ItemStatus.uploading.value and item.added_by == user.id:
             try:
-                if await asyncio.to_thread(own.announced, item.id) == listed:
+                if await asyncio.to_thread(own.announced, own.folder(item)) == listed:
                     await session.commit()
                     return await _upload_state(item)
             except LibraryError:
                 pass  # its files are gone: start over
             await session.delete(item)
-            await asyncio.to_thread(own.discard, item.id)
+            await asyncio.to_thread(own.discard, own.folder(item))
         elif item.status == ItemStatus.failed.value:
             await session.delete(item)
         else:
@@ -248,7 +251,7 @@ async def start_upload(
     row.answers = {**(row.answers or {}), f"{body.kind}:{item.source_id}": True}
     await session.flush()
     try:
-        await asyncio.to_thread(own.begin, item.id, listed)
+        await asyncio.to_thread(own.begin, own.folder(item), listed)
     except LibraryError as exc:
         raise _http(exc, 507) from exc
     except OSError as exc:
@@ -292,9 +295,9 @@ async def send_piece(
         if item.status != ItemStatus.uploading.value:
             return over
         try:
-            have = await asyncio.to_thread(own.write, item_id, number, offset, bytes(data))
+            have = await asyncio.to_thread(own.write, own.folder(item), number, offset, bytes(data))
             state = await _upload_state(item)
-            done = await asyncio.to_thread(own.complete, item_id)
+            done = await asyncio.to_thread(own.complete, own.folder(item))
         except LibraryError as exc:
             raise _http(exc, 507) from exc
         if have is None and not done:

@@ -10,7 +10,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import quote
@@ -162,7 +161,3 @@ async def audiobook(identifier: str, work: Path, info: dict, progress: Progress)
 
 async def _ignore(_n: int) -> None:
     return None
-
-
-def clear(work: Path) -> None:
-    shutil.rmtree(work, ignore_errors=True)

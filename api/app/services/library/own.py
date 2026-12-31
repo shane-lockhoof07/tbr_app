@@ -4,9 +4,9 @@ A file arrives in pieces, so a phone that loses its connection continues where
 it stopped, and no proxy on the way sees a large request. Everything for one
 book waits in its staging folder:
 
-    .staging/item-12/upload.json    the names and sizes that were announced
-    .staging/item-12/in-0           the first file, as far as it has arrived
-    .staging/item-12/out/           what goes into the library
+    .staging/book-12-.../upload.json    the names and sizes that were announced
+    .staging/book-12-.../in-0           the first file, as far as it has arrived
+    .staging/book-12-.../out/           what goes into the library
 
 Nothing here removes copy protection. Protected files are recognised and
 refused, because the reading apps couldn't open them.
@@ -21,7 +21,7 @@ import shutil
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from app.models.library import ItemKind
+from app.models.library import ItemKind, LibraryItem
 from app.services.library import LibraryError, files
 
 PREFIX = "own-"
@@ -77,48 +77,49 @@ def check_names(kind: str, listed: list[dict]) -> None:
 
 
 # --------------------------------------------------------------- arriving --
-def folder(item_id: int) -> Path:
-    return files.root() / ".staging" / f"item-{item_id}"
+def folder(item: LibraryItem) -> Path:
+    """Where one book waits, the same on every try. SQLite gives the number of a
+    removed item out again, so when it was added is part of the name: otherwise
+    a new book could start among the files of a removed one."""
+    return files.root() / ".staging" / f"book-{item.id}-{item.created_at:%Y%m%d%H%M%S%f}"
 
 
-def begin(item_id: int, listed: list[dict]) -> None:
+def begin(work: Path, listed: list[dict]) -> None:
     files.need_folder()
     # A ZIP is unpacked beside itself before it goes.
     size = sum(f["size"] * (2 if _suffix(f["name"]) == ".zip" else 1) for f in listed)
     files.need_space(size)
-    work = folder(item_id)
-    shutil.rmtree(work, ignore_errors=True)  # an old item's number, used again
     work.mkdir()
     (work / "upload.json").write_text(json.dumps(listed), "utf-8")
 
 
-def announced(item_id: int) -> list[dict]:
+def announced(work: Path) -> list[dict]:
     try:
-        return json.loads((folder(item_id) / "upload.json").read_text("utf-8"))
+        return json.loads((work / "upload.json").read_text("utf-8"))
     except (OSError, ValueError) as exc:
         raise LibraryError("That upload is gone. Please send it again") from exc
 
 
-def received(item_id: int, count: int) -> list[int]:
+def received(work: Path, count: int) -> list[int]:
     """How much of each file is here."""
-    paths = [folder(item_id) / f"in-{n}" for n in range(count)]
+    paths = [work / f"in-{n}" for n in range(count)]
     return [p.stat().st_size if p.is_file() else 0 for p in paths]
 
 
-def write(item_id: int, number: int, offset: int, data: bytes) -> list[int] | None:
+def write(work: Path, number: int, offset: int, data: bytes) -> list[int] | None:
     """Add a piece. None if it isn't the next one: the sender should look at
     received() and go on from there."""
-    listed = announced(item_id)
+    listed = announced(work)
     if number >= len(listed):
         raise LibraryError("There is no such file in that upload")
-    have = received(item_id, len(listed))
+    have = received(work, len(listed))
     if offset != have[number]:
         return None
     if offset + len(data) > listed[number]["size"]:
         raise LibraryError("That file is larger than announced")
     files.need_space(len(data))
     try:
-        with open(folder(item_id) / f"in-{number}", "ab") as f:
+        with open(work / f"in-{number}", "ab") as f:
             f.write(data)
     except OSError as exc:
         raise LibraryError("The library folder can't be written to right now") from exc
@@ -126,9 +127,9 @@ def write(item_id: int, number: int, offset: int, data: bytes) -> list[int] | No
     return have
 
 
-def complete(item_id: int) -> bool:
-    listed = announced(item_id)
-    return received(item_id, len(listed)) == [f["size"] for f in listed]
+def complete(work: Path) -> bool:
+    listed = announced(work)
+    return received(work, len(listed)) == [f["size"] for f in listed]
 
 
 # --------------------------------------------------------------- checking --
@@ -254,11 +255,11 @@ def _prepare_audiobook(work: Path, out: Path, listed: list[dict]) -> None:
         source.rename(out / f"{number}{stem}{_suffix(name)}")
 
 
-def prepare(item_id: int, kind: str, title: str) -> tuple[Path, str | None]:
+def prepare(work: Path, kind: str, title: str) -> tuple[Path, str | None]:
     """Check what was sent and lay it out as it will be in the library.
     Returns that folder, and a warning if there is one."""
-    work, listed = folder(item_id), announced(item_id)
-    if not complete(item_id):
+    listed = announced(work)
+    if not complete(work):
         raise LibraryError("Not all of it arrived. Please send it again")
     out = work / "out"
     shutil.rmtree(out, ignore_errors=True)
@@ -272,5 +273,5 @@ def prepare(item_id: int, kind: str, title: str) -> tuple[Path, str | None]:
         raise LibraryError("That file is damaged, or not what its name says") from exc
 
 
-def discard(item_id: int) -> None:
-    shutil.rmtree(folder(item_id), ignore_errors=True)
+def discard(work: Path) -> None:
+    shutil.rmtree(work, ignore_errors=True)
