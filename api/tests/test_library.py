@@ -5,6 +5,7 @@ from real ones (Gutenberg, LibriVox, the Internet Archive, Kavita 0.9.2 and
 Audiobookshelf 3.0.1).
 """
 
+import asyncio
 import hashlib
 import io
 import json
@@ -538,6 +539,95 @@ async def test_removed_while_downloading(client, shelfed, web, session_factory, 
     assert not list((files.root() / "audiobooks").iterdir()) and not list(files.staging().iterdir())
     async with session_factory() as s:
         assert await shelf.all_items(s) == []
+
+
+# SQLite gives the number of a removed item out again. Whatever is left of that
+# one must not end up in the item that has its number now.
+OTHER = {**LIBRIVOX_BOOK, "title": "Pride and Prejudice (version 5)", "url_iarchive": "https://archive.org/details/pandp_other"}
+
+
+def other_recording():
+    return ia_metadata(files=[{"name": "other_1.mp3", "format": "VBR MP3", "size": "3", "title": "other_1",
+                               "md5": hashlib.md5(b"abc").hexdigest()}])
+
+
+async def ask_for(client, book_id, source_id):
+    r = await client.post(f"/api/library/books/{book_id}/items", json={"kind": "audiobook", "source_id": source_id})
+    assert r.status_code == 202, r.text
+
+
+async def only_the_other_one(client):
+    [item] = (await client.get("/api/library/items")).json()["items"]
+    assert (item["id"], item["source_id"], item["status"]) == (1, "pandp_other", "ready")
+    [folder] = (files.root() / "audiobooks/Jane Austen").iterdir()
+    assert sorted(p.name for p in folder.iterdir()) == ["001 other_1.mp3", "metadata.json"]
+
+
+@pytest.mark.parametrize("cut_off", [False, True])
+async def test_nothing_of_a_removed_recording_in_the_next_one(client, shelfed, web, session_factory, cut_off):
+    web.books = [LIBRIVOX_BOOK, OTHER]
+    web.damaged.add("ch_10.mp3")
+    failed = await ready(client, shelfed, "audiobook", "pandp_librivox")
+    assert (failed["id"], failed["status"]) == (1, "failed")
+    if cut_off:  # the app ended before it got to the files
+        async with session_factory() as s:
+            await s.delete(await s.get(LibraryItem, 1))
+            await s.commit()
+    else:
+        assert (await client.delete("/api/library/items/1")).status_code == 204
+        assert not list(files.staging().iterdir())  # gigabytes, perhaps
+    web.metadata = other_recording()
+    await ask_for(client, shelfed, "pandp_other")
+    assert await worker.download_one()
+    await only_the_other_one(client)
+    await worker._tidy()
+    assert not list(files.staging().iterdir())
+
+
+async def test_replaced_while_downloading(client, shelfed, web, monkeypatch):
+    web.books = [LIBRIVOX_BOOK, OTHER]
+    await client.get(f"/api/library/books/{shelfed}")
+    await ask_for(client, shelfed, "pandp_librivox")
+    publish, replaced = files.publish, []
+
+    async def replace():
+        assert (await client.delete("/api/library/items/1")).status_code == 204
+        await ask_for(client, shelfed, "pandp_other")
+        replaced.append(True)
+
+    # At the last moment: all of it is here, and nothing asks again before it is moved.
+    loop = asyncio.get_running_loop()
+
+    def replaced_meanwhile(work, folder):
+        if not replaced:
+            asyncio.run_coroutine_threadsafe(replace(), loop).result(10)
+        return publish(work, folder)
+
+    monkeypatch.setattr(files, "publish", replaced_meanwhile)
+    assert await worker.download_one()
+    [item] = (await client.get("/api/library/items")).json()["items"]
+    assert (item["source_id"], item["status"]) == ("pandp_other", "queued")
+    web.metadata = other_recording()
+    assert await worker.download_one()
+    await only_the_other_one(client)
+
+
+async def test_stopping_a_download_leaves_a_new_upload_alone(client, shelfed, web, monkeypatch):
+    await client.get(f"/api/library/books/{shelfed}")
+    await ask_for(client, shelfed, "pandp_librivox")
+    real = fetch.audiobook
+    sent = {"kind": "ebook", "files": [{"name": "a.epub", "size": 5}]}
+
+    async def replace_midway(identifier, work, info, progress):
+        assert (await client.delete("/api/library/items/1")).status_code == 204
+        r = await client.post(f"/api/library/books/{shelfed}/upload", json=sent)
+        assert r.json()["item_id"] == 1
+        return await real(identifier, work, info, progress)
+
+    monkeypatch.setattr(fetch, "audiobook", replace_midway)
+    assert await worker.download_one()
+    r = await client.put("/api/library/uploads/1/0", params={"offset": 0}, content=b"12")
+    assert r.status_code == 200 and r.json()["received"] == [2], r.text
 
 
 async def test_restart_requeues(lib, session_factory, users):

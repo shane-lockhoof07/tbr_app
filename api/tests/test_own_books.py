@@ -147,13 +147,13 @@ async def test_a_cut_off_upload_continues(client, shelfed):
 
 
 async def test_other_files_replace_a_cut_off_upload(client, shelfed, session_factory):
-    old = (await start(client, shelfed, "ebook", {"a.epub": b"12345"})).json()["item_id"]
+    await start(client, shelfed, "ebook", {"a.epub": b"12345"})
     assert (await start(client, shelfed, "ebook", {"b.epub": b"123"})).json()["received"] == [0]
     async with session_factory() as s:
         [item] = (await s.execute(select(LibraryItem))).scalars()
     assert item.size_bytes == 3
-    assert json.loads((own.folder(item.id) / "upload.json").read_text()) == [{"name": "b.epub", "size": 3}]
-    assert item.id == old or not own.folder(old).exists()
+    assert json.loads((own.folder(item) / "upload.json").read_text()) == [{"name": "b.epub", "size": 3}]
+    assert list(files.staging().iterdir()) == [own.folder(item)]
 
 
 async def test_limits(client, shelfed, monkeypatch):
@@ -178,7 +178,7 @@ async def test_nobody_else_can_send_or_see_it_sent(client, bob_client, shelfed):
 async def test_removed_while_sending(client, shelfed):
     n = (await start(client, shelfed, "ebook", {"a.epub": b"12345"})).json()["item_id"]
     assert (await client.delete(f"/api/library/items/{n}")).status_code == 204
-    assert not own.folder(n).exists()
+    assert not list(files.staging().iterdir())
     assert (await piece(client, n, 0, 0, b"1")).status_code == 404
 
 
@@ -233,25 +233,24 @@ async def test_an_answer_about_own_files_wins(client, shelfed, users, session_fa
 
 
 async def test_forgotten_uploads_are_tidied(client, shelfed, session_factory):
-    n = (await start(client, shelfed, "ebook", {"a.epub": b"12345"})).json()["item_id"]
+    await start(client, shelfed, "ebook", {"a.epub": b"12345"})
     await worker._tidy()
-    assert own.folder(n).exists()
+    assert len(list(files.staging().iterdir())) == 1
     async with session_factory() as s:
         await s.execute(update(LibraryItem).values(created_at=utcnow() - timedelta(days=8)))
         await s.commit()
     await worker._tidy()
-    assert not own.folder(n).exists()
+    assert not list(files.staging().iterdir())
     assert (await client.get("/api/library/items")).json()["items"] == []
 
 
 async def test_given_up_files_are_deleted(client, shelfed, session_factory):
-    r = await start(client, shelfed, "ebook", {"a.epub": epub()})
-    item_id = r.json()["item_id"]
+    await start(client, shelfed, "ebook", {"a.epub": epub()})
     async with session_factory() as s:
         await s.execute(update(LibraryItem).values(status="downloading", attempts=worker.MAX_ATTEMPTS))
         await s.commit()
     await worker.recover()
-    assert not own.folder(item_id).exists()
+    assert not list(files.staging().iterdir())
     [item] = (await client.get("/api/library/items")).json()["items"]
     assert item["status"] == "failed"
 
