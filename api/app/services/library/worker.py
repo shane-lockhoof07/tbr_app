@@ -250,11 +250,13 @@ async def match_books() -> int:
     an older catalogue."""
     async with library.sessionmaker() as s:
         batch = await catalog.current_batch(s)
-        rows = (await s.execute(select(Book, BookLibrary).outerjoin(BookLibrary, BookLibrary.book_id == Book.id))).all()
-        todo = [
-            b.id for b, r in rows
-            if r is None or r.lookup_key != shelf.lookup_key(b) or r.catalog_batch != batch
-        ]
+        # Every minute, over every book, and nearly always for nothing: only what
+        # it takes to tell.
+        rows = await s.execute(
+            select(Book.id, Book.title_norm, Book.authors, BookLibrary.lookup_key, BookLibrary.catalog_batch)
+            .outerjoin(BookLibrary, BookLibrary.book_id == Book.id)
+        )
+        todo = [r.id for r in rows if r.lookup_key != shelf.lookup_key(r) or r.catalog_batch != batch]
     for book_id in todo:
         async with library.sessionmaker() as s:
             book = await s.get(Book, book_id)
